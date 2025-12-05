@@ -2098,13 +2098,225 @@ def get_page_template(template_type):
 
 @app.route('/admin/page-editor/<int:page_id>')
 @admin_required
-def page_editor(page_id):
+def admin_page_editor(page_id):
     """Page editor with GrapesJS drag-and-drop interface"""
     page = db.session.get(Page, page_id)
     if not page:
         flash('Page not found.', 'danger')
         return redirect(url_for('admin.index'))
     return render_template('admin/page_editor.html', page=page)
+
+
+@app.route('/admin/pages')
+@admin_required
+def admin_pages():
+    """Website builder pages management"""
+    pages = Page.query.order_by(Page.updated_at.desc()).all()
+    form_submissions = FormSubmission.query.order_by(FormSubmission.submitted_at.desc()).limit(50).all()
+    form_count = FormSubmission.query.filter_by(is_read=False).count()
+    return render_template('admin/pages.html', pages=pages, form_submissions=form_submissions, form_count=form_count)
+
+
+@app.route('/admin/edit-homepage')
+@admin_required
+def admin_edit_homepage():
+    """Edit the homepage with the website builder"""
+    homepage = Page.query.filter_by(slug='homepage').first()
+    if not homepage:
+        homepage = Page(
+            title='Homepage',
+            slug='homepage',
+            page_type='landing',
+            is_published=True,
+            project_json=get_homepage_template()
+        )
+        db.session.add(homepage)
+        db.session.commit()
+    return render_template('admin/page_editor.html', page=homepage, is_homepage=True)
+
+
+def get_homepage_template():
+    """Get the default homepage template for GrapesJS editor"""
+    return {
+        'html': '''<nav class="navbar navbar-expand-lg navbar-dark" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%);">
+            <div class="container">
+                <a class="navbar-brand fw-bold" href="/"><i class="bi bi-building me-2"></i>PACT</a>
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+                <div class="collapse navbar-collapse" id="navbarNav">
+                    <ul class="navbar-nav me-auto">
+                        <li class="nav-item"><a class="nav-link" href="/properties">Properties</a></li>
+                    </ul>
+                    <a href="/login" class="btn btn-outline-light me-2">Login</a>
+                    <a href="/register" class="btn btn-light">Get Started</a>
+                </div>
+            </div>
+        </nav>
+        
+        <section class="py-5 text-white" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); min-height: 70vh; display: flex; align-items: center;">
+            <div class="container">
+                <div class="row align-items-center">
+                    <div class="col-lg-6">
+                        <h1 class="display-4 fw-bold mb-4">Invest in Premium Real Estate</h1>
+                        <p class="lead mb-4">Access institutional-grade property investments with as little as $1,000. Earn passive income through rental yields and capital appreciation.</p>
+                        <div class="d-flex gap-3">
+                            <a href="/properties" class="btn btn-light btn-lg">Browse Properties</a>
+                            <a href="/register" class="btn btn-outline-light btn-lg">Start Investing</a>
+                        </div>
+                    </div>
+                    <div class="col-lg-6 text-center">
+                        <div class="row g-4 mt-4">
+                            <div class="col-6">
+                                <div class="bg-white bg-opacity-10 rounded-3 p-4">
+                                    <h3 class="fw-bold mb-1">$10M+</h3>
+                                    <p class="mb-0 opacity-75">Total Invested</p>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="bg-white bg-opacity-10 rounded-3 p-4">
+                                    <h3 class="fw-bold mb-1">500+</h3>
+                                    <p class="mb-0 opacity-75">Investors</p>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="bg-white bg-opacity-10 rounded-3 p-4">
+                                    <h3 class="fw-bold mb-1">12%</h3>
+                                    <p class="mb-0 opacity-75">Avg. Returns</p>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="bg-white bg-opacity-10 rounded-3 p-4">
+                                    <h3 class="fw-bold mb-1">25+</h3>
+                                    <p class="mb-0 opacity-75">Properties</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <section class="py-5">
+            <div class="container">
+                <div class="text-center mb-5">
+                    <h2 class="fw-bold">Featured Properties</h2>
+                    <p class="text-muted">Discover curated investment opportunities in prime locations</p>
+                </div>
+                <div class="row g-4">
+                    <div class="col-md-4">
+                        <div class="card h-100">
+                            <img src="https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=400" class="card-img-top" alt="Property">
+                            <div class="card-body">
+                                <span class="badge bg-success mb-2">Funding</span>
+                                <h5 class="card-title">Luxury Apartments</h5>
+                                <p class="text-muted small">Premium residential complex in downtown area</p>
+                                <a href="/properties" class="btn btn-primary w-100">View Details</a>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card h-100">
+                            <img src="https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=400" class="card-img-top" alt="Property">
+                            <div class="card-body">
+                                <span class="badge bg-success mb-2">Funding</span>
+                                <h5 class="card-title">Commercial Complex</h5>
+                                <p class="text-muted small">Mixed-use development with retail and office space</p>
+                                <a href="/properties" class="btn btn-primary w-100">View Details</a>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="card h-100">
+                            <img src="https://images.unsplash.com/photo-1580587771525-78b9dba3b914?w=400" class="card-img-top" alt="Property">
+                            <div class="card-body">
+                                <span class="badge bg-primary mb-2">Coming Soon</span>
+                                <h5 class="card-title">Beachfront Villa</h5>
+                                <p class="text-muted small">Exclusive beachfront property with ocean views</p>
+                                <a href="/properties" class="btn btn-primary w-100">View Details</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="text-center mt-4">
+                    <a href="/properties" class="btn btn-outline-primary btn-lg">View All Properties</a>
+                </div>
+            </div>
+        </section>
+        
+        <section class="bg-light py-5">
+            <div class="container">
+                <div class="text-center mb-5">
+                    <h2 class="fw-bold">How It Works</h2>
+                    <p class="text-muted">Start your real estate investment journey in 4 simple steps</p>
+                </div>
+                <div class="row g-4">
+                    <div class="col-md-3 text-center">
+                        <div class="rounded-circle bg-primary bg-opacity-10 d-inline-flex align-items-center justify-content-center mb-3" style="width: 80px; height: 80px;">
+                            <i class="bi bi-person-plus display-5 text-primary"></i>
+                        </div>
+                        <h5>1. Sign Up</h5>
+                        <p class="text-muted mb-0">Create your account and complete KYC verification</p>
+                    </div>
+                    <div class="col-md-3 text-center">
+                        <div class="rounded-circle bg-primary bg-opacity-10 d-inline-flex align-items-center justify-content-center mb-3" style="width: 80px; height: 80px;">
+                            <i class="bi bi-search display-5 text-primary"></i>
+                        </div>
+                        <h5>2. Browse</h5>
+                        <p class="text-muted mb-0">Explore curated property listings</p>
+                    </div>
+                    <div class="col-md-3 text-center">
+                        <div class="rounded-circle bg-primary bg-opacity-10 d-inline-flex align-items-center justify-content-center mb-3" style="width: 80px; height: 80px;">
+                            <i class="bi bi-credit-card display-5 text-primary"></i>
+                        </div>
+                        <h5>3. Invest</h5>
+                        <p class="text-muted mb-0">Purchase fractional shares securely</p>
+                    </div>
+                    <div class="col-md-3 text-center">
+                        <div class="rounded-circle bg-primary bg-opacity-10 d-inline-flex align-items-center justify-content-center mb-3" style="width: 80px; height: 80px;">
+                            <i class="bi bi-graph-up-arrow display-5 text-primary"></i>
+                        </div>
+                        <h5>4. Earn</h5>
+                        <p class="text-muted mb-0">Receive rental income distributions</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+        
+        <footer class="py-5" style="background: #1a365d; color: white;">
+            <div class="container">
+                <div class="row">
+                    <div class="col-md-4 mb-4">
+                        <h5 class="fw-bold mb-3"><i class="bi bi-building me-2"></i>PACT</h5>
+                        <p class="text-light opacity-75">Invest in premium real estate with confidence. Fractional ownership made simple.</p>
+                    </div>
+                    <div class="col-md-4 mb-4">
+                        <h6 class="fw-bold mb-3">Quick Links</h6>
+                        <ul class="list-unstyled">
+                            <li class="mb-2"><a href="/properties" class="text-light text-decoration-none">Properties</a></li>
+                            <li class="mb-2"><a href="/page/about" class="text-light text-decoration-none">About Us</a></li>
+                            <li class="mb-2"><a href="/page/contact" class="text-light text-decoration-none">Contact</a></li>
+                        </ul>
+                    </div>
+                    <div class="col-md-4 mb-4">
+                        <h6 class="fw-bold mb-3">Connect</h6>
+                        <div class="d-flex gap-3">
+                            <a href="#" class="text-light fs-4"><i class="bi bi-facebook"></i></a>
+                            <a href="#" class="text-light fs-4"><i class="bi bi-twitter"></i></a>
+                            <a href="#" class="text-light fs-4"><i class="bi bi-linkedin"></i></a>
+                            <a href="#" class="text-light fs-4"><i class="bi bi-instagram"></i></a>
+                        </div>
+                    </div>
+                </div>
+                <hr class="my-4 opacity-25">
+                <div class="text-center opacity-75">
+                    <p class="mb-0">&copy; 2024 PACT Investment Platform. All rights reserved.</p>
+                </div>
+            </div>
+        </footer>''',
+        'css': '',
+        'javascript': ''
+    }
 
 
 @app.route('/api/pages', methods=['POST'])
@@ -2114,7 +2326,7 @@ def api_create_page():
     data = request.get_json()
     title = data.get('title', 'New Page')
     slug = data.get('slug') or generate_slug(title)
-    template_type = data.get('template_type', 'blank')
+    page_type = data.get('page_type', 'blank')
     
     existing = Page.query.filter_by(slug=slug).first()
     if existing:
@@ -2124,14 +2336,31 @@ def api_create_page():
     page = Page(
         title=title,
         slug=slug,
-        project_json=get_page_template(template_type),
-        page_type=template_type,
+        project_json=get_page_template(page_type),
+        page_type=page_type,
         created_by=user.id if user else None
     )
     db.session.add(page)
     db.session.commit()
     
-    return jsonify({'success': True, 'page_id': page.id, 'slug': page.slug})
+    return jsonify({'success': True, 'id': page.id, 'slug': page.slug})
+
+
+@app.route('/api/pages/<int:page_id>', methods=['DELETE'])
+@admin_required
+def api_delete_page(page_id):
+    """Delete a page"""
+    page = db.session.get(Page, page_id)
+    if not page:
+        return jsonify({'error': 'Page not found'}), 404
+    
+    if page.slug == 'homepage':
+        return jsonify({'error': 'Cannot delete the homepage'}), 400
+    
+    db.session.delete(page)
+    db.session.commit()
+    
+    return jsonify({'success': True})
 
 
 @app.route('/api/pages/<int:page_id>/load', methods=['GET'])
