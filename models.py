@@ -548,3 +548,43 @@ class Notification(db.Model):
     created_at = Column(DateTime, default=func.current_timestamp())
     
     user = relationship("User")
+
+
+class Page(db.Model):
+    __tablename__ = 'pages'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    title = Column(String(255), nullable=False)
+    slug = Column(String(255), unique=True, nullable=False)
+    project_json = Column(JSONB, nullable=True)
+    is_published = Column(Boolean, default=False)
+    page_type = Column(String(50), default='custom')
+    meta_title = Column(String(255), nullable=True)
+    meta_description = Column(Text, nullable=True)
+    created_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
+    created_at = Column(DateTime, default=func.current_timestamp())
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp())
+    
+    creator = relationship("User")
+    form_submissions = relationship("FormSubmission", back_populates="page")
+    
+    def __repr__(self):
+        return f"<Page {self.title}>"
+
+
+class FormSubmission(db.Model):
+    __tablename__ = 'form_submissions'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    page_id = Column(Integer, ForeignKey('pages.id', ondelete='CASCADE'), nullable=False)
+    form_name = Column(String(255), nullable=True)
+    data = Column(JSONB, nullable=False)
+    ip_address = Column(String(45), nullable=True)
+    user_agent = Column(Text, nullable=True)
+    submitted_at = Column(DateTime, default=func.current_timestamp())
+    is_read = Column(Boolean, default=False)
+    
+    page = relationship("Page", back_populates="form_submissions")
+    
+    def __repr__(self):
+        return f"<FormSubmission {self.id}>"

@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Edit Page: {{ page.title }} - PACT Admin</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://unpkg.com/grapesjs/dist/css/grapes.min.css" rel="stylesheet">
+    <link href="https://unpkg.com/grapesjs-preset-webpage/dist/grapesjs-preset-webpage.min.css" rel="stylesheet">
+    <style>
+        body, html {
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+        }
+        .editor-header {
+            background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%);
+            color: white;
+            padding: 10px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            height: 56px;
+        }
+        .editor-header h1 {
+            font-size: 1.2rem;
+            margin: 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .editor-container {
+            height: calc(100vh - 56px);
+        }
+        #gjs {
+            border: none;
+            height: 100%;
+        }
+        .gjs-one-bg { background-color: #1a365d; }
+        .gjs-two-color { color: #ddd; }
+        .gjs-three-bg { background-color: #2c5282; }
+        .gjs-four-color, .gjs-four-color-h:hover { color: #3182ce; }
+        .btn-editor {
+            padding: 6px 16px;
+            font-size: 0.9rem;
+            border-radius: 6px;
+        }
+        .save-indicator {
+            font-size: 0.85rem;
+            margin-right: 15px;
+            opacity: 0.8;
+        }
+        .page-info {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        .status-badge {
+            font-size: 0.75rem;
+            padding: 4px 10px;
+            border-radius: 12px;
+        }
+        .gjs-pn-panel {
+            padding: 5px;
+        }
+        .gjs-block {
+            width: auto;
+            min-height: auto;
+            padding: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="editor-header">
+        <div class="page-info">
+            <a href="{{ url_for('admin.index') }}" class="btn btn-outline-light btn-sm">
+                <i class="bi bi-arrow-left"></i>
+            </a>
+            <h1>
+                <i class="bi bi-pencil-square"></i>
+                <span id="page-title">{{ page.title }}</span>
+            </h1>
+            <span class="status-badge {{ 'bg-success' if page.is_published else 'bg-warning text-dark' }}" id="status-badge">
+                {{ 'Published' if page.is_published else 'Draft' }}
+            </span>
+        </div>
+        <div class="d-flex align-items-center">
+            <span class="save-indicator" id="save-status">
+                <i class="bi bi-check-circle"></i> Saved
+            </span>
+            <button class="btn btn-outline-light btn-editor me-2" onclick="previewPage()">
+                <i class="bi bi-eye me-1"></i> Preview
+            </button>
+            <button class="btn btn-light btn-editor me-2" onclick="savePage()">
+                <i class="bi bi-save me-1"></i> Save
+            </button>
+            <button class="btn {{ 'btn-warning' if page.is_published else 'btn-success' }} btn-editor" id="publish-btn" onclick="togglePublish()">
+                <i class="bi {{ 'bi-eye-slash' if page.is_published else 'bi-globe' }} me-1"></i>
+                <span>{{ 'Unpublish' if page.is_published else 'Publish' }}</span>
+            </button>
+        </div>
+    </div>
+    
+    <div class="editor-container">
+        <div id="gjs"></div>
+    </div>
+
+    <script src="https://unpkg.com/grapesjs"></script>
+    <script src="https://unpkg.com/grapesjs-preset-webpage"></script>
+    <script src="https://unpkg.com/grapesjs-blocks-basic"></script>
+    <script>
+        const pageId = {{ page.id }};
+        let isPublished = {{ 'true' if page.is_published else 'false' }};
+        let saveTimeout = null;
+        
+        const editor = grapesjs.init({
+            container: '#gjs',
+            height: '100%',
+            width: 'auto',
+            storageManager: false,
+            plugins: ['gjs-preset-webpage', 'gjs-blocks-basic'],
+            pluginsOpts: {
+                'gjs-preset-webpage': {
+                    blocksBasicOpts: {
+                        blocks: ['column1', 'column2', 'column3', 'column3-7', 'text', 'link', 'image', 'video'],
+                        flexGrid: true,
+                    },
+                    formsOpts: {
+                        formClass: 'needs-validation',
+                    },
+                },
+                'gjs-blocks-basic': {}
+            },
+            canvas: {
+                styles: [
+                    'https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css'
+                ],
+                scripts: [
+                    'https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js'
+                ]
+            },
+            assetManager: {
+                upload: '/api/upload-asset',
+                uploadName: 'file',
+                autoAdd: true,
+            },
+            styleManager: {
+                sectors: [{
+                    name: 'General',
+                    open: true,
+                    buildProps: ['float', 'display', 'position', 'top', 'right', 'left', 'bottom'],
+                }, {
+                    name: 'Dimension',
+                    open: false,
+                    buildProps: ['width', 'height', 'max-width', 'min-height', 'margin', 'padding'],
+                }, {
+                    name: 'Typography',
+                    open: false,
+                    buildProps: ['font-family', 'font-size', 'font-weight', 'letter-spacing', 'color', 'line-height', 'text-align', 'text-decoration', 'text-shadow'],
+                }, {
+                    name: 'Decorations',
+                    open: false,
+                    buildProps: ['background-color', 'border-radius', 'border', 'box-shadow', 'background'],
+                }],
+            },
+            blockManager: {
+                blocks: [
+                    {
+                        id: 'section',
+                        label: 'Section',
+                        category: 'Layout',
+                        content: '<section class="py-5"><div class="container"></div></section>',
+                    },
+                    {
+                        id: 'container',
+                        label: 'Container',
+                        category: 'Layout',
+                        content: '<div class="container"></div>',
+                    },
+                    {
+                        id: 'row',
+                        label: 'Row',
+                        category: 'Layout',
+                        content: '<div class="row"></div>',
+                    },
+                    {
+                        id: 'col-6',
+                        label: '2 Columns',
+                        category: 'Layout',
+                        content: '<div class="row"><div class="col-md-6">Column 1</div><div class="col-md-6">Column 2</div></div>',
+                    },
+                    {
+                        id: 'col-4',
+                        label: '3 Columns',
+                        category: 'Layout',
+                        content: '<div class="row"><div class="col-md-4">Column 1</div><div class="col-md-4">Column 2</div><div class="col-md-4">Column 3</div></div>',
+                    },
+                    {
+                        id: 'heading',
+                        label: 'Heading',
+                        category: 'Basic',
+                        content: '<h2>Heading</h2>',
+                    },
+                    {
+                        id: 'paragraph',
+                        label: 'Paragraph',
+                        category: 'Basic',
+                        content: '<p>Lorem ipsum dolor sit amet, consectetur adipiscing elit.</p>',
+                    },
+                    {
+                        id: 'button',
+                        label: 'Button',
+                        category: 'Basic',
+                        content: '<a href="#" class="btn btn-primary">Click Me</a>',
+                    },
+                    {
+                        id: 'image',
+                        label: 'Image',
+                        category: 'Media',
+                        content: '<img src="https://via.placeholder.com/600x400" class="img-fluid" alt="Image">',
+                    },
+                    {
+                        id: 'hero',
+                        label: 'Hero Section',
+                        category: 'Sections',
+                        content: `<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                            <div class="container">
+                                <h1 class="display-4 fw-bold">Welcome</h1>
+                                <p class="lead">Your compelling tagline goes here.</p>
+                                <a href="#" class="btn btn-light btn-lg">Get Started</a>
+                            </div>
+                        </section>`,
+                    },
+                    {
+                        id: 'card',
+                        label: 'Card',
+                        category: 'Components',
+                        content: `<div class="card" style="width: 18rem;">
+                            <img src="https://via.placeholder.com/300x200" class="card-img-top" alt="Card image">
+                            <div class="card-body">
+                                <h5 class="card-title">Card Title</h5>
+                                <p class="card-text">Some quick example text.</p>
+                                <a href="#" class="btn btn-primary">Go somewhere</a>
+                            </div>
+                        </div>`,
+                    },
+                    {
+                        id: 'contact-form',
+                        label: 'Contact Form',
+                        category: 'Forms',
+                        content: `<form class="contact-form" data-page-id="${pageId}">
+                            <div class="mb-3">
+                                <label class="form-label">Name</label>
+                                <input type="text" class="form-control" name="name" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Email</label>
+                                <input type="email" class="form-control" name="email" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">Message</label>
+                                <textarea class="form-control" name="message" rows="4" required></textarea>
+                            </div>
+                            <button type="submit" class="btn btn-primary">Send Message</button>
+                        </form>`,
+                    },
+                    {
+                        id: 'features',
+                        label: 'Features Grid',
+                        category: 'Sections',
+                        content: `<section class="py-5">
+                            <div class="container">
+                                <h2 class="text-center mb-4">Our Features</h2>
+                                <div class="row g-4">
+                                    <div class="col-md-4 text-center">
+                                        <div class="p-4">
+                                            <i class="bi bi-star fs-1 text-primary mb-3"></i>
+                                            <h4>Feature 1</h4>
+                                            <p>Description of feature 1.</p>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4 text-center">
+                                        <div class="p-4">
+                                            <i class="bi bi-heart fs-1 text-primary mb-3"></i>
+                                            <h4>Feature 2</h4>
+                                            <p>Description of feature 2.</p>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-4 text-center">
+                                        <div class="p-4">
+                                            <i class="bi bi-gear fs-1 text-primary mb-3"></i>
+                                            <h4>Feature 3</h4>
+                                            <p>Description of feature 3.</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>`,
+                    },
+                ]
+            }
+        });
+        
+        fetch(`/api/pages/${pageId}/load`)
+            .then(res => res.json())
+            .then(data => {
+                if (data.html) {
+                    editor.setComponents(data.html);
+                }
+                if (data.css) {
+                    editor.setStyle(data.css);
+                }
+            })
+            .catch(err => console.error('Error loading page:', err));
+        
+        editor.on('change:changesCount', () => {
+            updateSaveStatus('Unsaved changes...');
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(() => {
+                savePage(true);
+            }, 3000);
+        });
+        
+        function updateSaveStatus(message, isError = false) {
+            const status = document.getElementById('save-status');
+            status.innerHTML = isError 
+                ? `<i class="bi bi-exclamation-circle"></i> ${message}`
+                : `<i class="bi bi-check-circle"></i> ${message}`;
+            status.style.color = isError ? '#ff6b6b' : 'inherit';
+        }
+        
+        function savePage(silent = false) {
+            updateSaveStatus('Saving...');
+            
+            const html = editor.getHtml();
+            const css = editor.getCss();
+            
+            fetch(`/api/pages/${pageId}/save`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ html, css, javascript: '' })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    updateSaveStatus('Saved');
+                } else {
+                    updateSaveStatus('Save failed', true);
+                }
+            })
+            .catch(err => {
+                console.error('Error saving:', err);
+                updateSaveStatus('Save failed', true);
+            });
+        }
+        
+        function previewPage() {
+            savePage();
+            setTimeout(() => {
+                window.open(`/page/{{ page.slug }}`, '_blank');
+            }, 500);
+        }
+        
+        function togglePublish() {
+            const action = isPublished ? 'unpublish' : 'publish';
+            
+            fetch(`/api/pages/${pageId}/${action}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.success) {
+                    isPublished = data.published;
+                    updatePublishButton();
+                }
+            })
+            .catch(err => console.error('Error toggling publish:', err));
+        }
+        
+        function updatePublishButton() {
+            const btn = document.getElementById('publish-btn');
+            const badge = document.getElementById('status-badge');
+            
+            if (isPublished) {
+                btn.className = 'btn btn-warning btn-editor';
+                btn.innerHTML = '<i class="bi bi-eye-slash me-1"></i><span>Unpublish</span>';
+                badge.className = 'status-badge bg-success';
+                badge.textContent = 'Published';
+            } else {
+                btn.className = 'btn btn-success btn-editor';
+                btn.innerHTML = '<i class="bi bi-globe me-1"></i><span>Publish</span>';
+                badge.className = 'status-badge bg-warning text-dark';
+                badge.textContent = 'Draft';
+            }
+        }
+    </script>
+</body>
+</html>

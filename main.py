@@ -21,8 +21,9 @@ from models import (
     SPV, SPVStatus, Shareholder, ContractTemplate, Investment, InvestmentStatus,
     Payment, PaymentStatus, Refund, Document, DocumentType, Wallet, WalletTransaction,
     Distribution, DistributionType, DistributionPayout, Account, JournalEntry, JournalLine,
-    Event, FeesConfig, LedgerExport, AuditLog, Notification
+    Event, FeesConfig, LedgerExport, AuditLog, Notification, Page, FormSubmission
 )
+from werkzeug.utils import secure_filename
 
 
 app = Flask(__name__)
@@ -517,6 +518,58 @@ admin.add_view(AccountAdminView(Account, db.session, name='Accounts', category='
 admin.add_view(JournalEntryAdminView(JournalEntry, db.session, name='Journal Entries', category='Accounting'))
 admin.add_view(SecureModelView(FeesConfig, db.session, name='Fees Config', category='Settings'))
 admin.add_view(SecureModelView(LedgerExport, db.session, name='Ledger Exports', category='Accounting'))
+
+
+class PageAdminView(SecureModelView):
+    column_list = ['id', 'title', 'slug', 'is_published', 'page_type', 'created_at', 'updated_at']
+    column_filters = ['is_published', 'page_type']
+    column_searchable_list = ['title', 'slug']
+    form_excluded_columns = ['form_submissions', 'creator']
+    
+    column_formatters = {
+        'title': lambda v, c, m, p: Markup(f'<a href="/admin/page-editor/{m.id}">{m.title}</a>')
+    }
+    
+    @action('publish', 'Publish Pages', 'Publish selected pages?')
+    def action_publish(self, ids):
+        try:
+            count = Page.query.filter(Page.id.in_(ids)).update({'is_published': True}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} pages published.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('unpublish', 'Unpublish Pages', 'Unpublish selected pages?')
+    def action_unpublish(self, ids):
+        try:
+            count = Page.query.filter(Page.id.in_(ids)).update({'is_published': False}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} pages unpublished.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+
+
+class FormSubmissionAdminView(SecureModelView):
+    column_list = ['id', 'page', 'form_name', 'submitted_at', 'is_read', 'ip_address']
+    column_filters = ['is_read', 'submitted_at']
+    can_create = False
+    can_edit = False
+    
+    @action('mark_read', 'Mark as Read', 'Mark selected submissions as read?')
+    def action_mark_read(self, ids):
+        try:
+            count = FormSubmission.query.filter(FormSubmission.id.in_(ids)).update({'is_read': True}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} submissions marked as read.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+
+
+admin.add_view(PageAdminView(Page, db.session, name='Pages', category='Website Builder'))
+admin.add_view(FormSubmissionAdminView(FormSubmission, db.session, name='Form Submissions', category='Website Builder'))
 
 
 @app.context_processor
@@ -1828,6 +1881,194 @@ def create_default_admin():
         
         db.session.commit()
         print(f"Default admin created: {admin_email}")
+
+
+UPLOAD_FOLDER = 'static/uploads'
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
+
+
+def get_page_template(template_type):
+    """Get predefined page templates for quick page creation"""
+    templates = {
+        'blank': {'html': '<div class="container py-5"><h1>New Page</h1><p>Start editing this page...</p></div>', 'css': '', 'javascript': ''},
+        'about': {'html': '<section class="py-5"><div class="container"><h1>About Us</h1><p>Learn more about our company and mission.</p></div></section>', 'css': '', 'javascript': ''},
+        'contact': {'html': '<section class="py-5"><div class="container"><h1>Contact Us</h1><form class="contact-form"><div class="mb-3"><label class="form-label">Name</label><input type="text" class="form-control" name="name"></div><div class="mb-3"><label class="form-label">Email</label><input type="email" class="form-control" name="email"></div><div class="mb-3"><label class="form-label">Message</label><textarea class="form-control" name="message" rows="4"></textarea></div><button type="submit" class="btn btn-primary">Send Message</button></form></div></section>', 'css': '', 'javascript': ''},
+        'faq': {'html': '<section class="py-5"><div class="container"><h1>Frequently Asked Questions</h1><div class="accordion" id="faqAccordion"><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#faq1">Question 1?</button></h2><div id="faq1" class="accordion-collapse collapse show"><div class="accordion-body">Answer 1</div></div></div></div></div></section>', 'css': '', 'javascript': ''},
+        'gallery': {'html': '<section class="py-5"><div class="container"><h1>Gallery</h1><div class="row g-4"><div class="col-md-4"><img src="https://via.placeholder.com/400" class="img-fluid rounded" alt="Gallery Image"></div><div class="col-md-4"><img src="https://via.placeholder.com/400" class="img-fluid rounded" alt="Gallery Image"></div><div class="col-md-4"><img src="https://via.placeholder.com/400" class="img-fluid rounded" alt="Gallery Image"></div></div></div></section>', 'css': '', 'javascript': ''},
+        'landing': {'html': '<section class="hero-section text-center py-5"><div class="container"><h1 class="display-4">Welcome to Our Platform</h1><p class="lead">Your success starts here.</p><a href="#" class="btn btn-primary btn-lg">Get Started</a></div></section>', 'css': '.hero-section { background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white; }', 'javascript': ''},
+    }
+    return templates.get(template_type, templates['blank'])
+
+
+@app.route('/admin/page-editor/<int:page_id>')
+@admin_required
+def page_editor(page_id):
+    """Page editor with GrapesJS drag-and-drop interface"""
+    page = db.session.get(Page, page_id)
+    if not page:
+        flash('Page not found.', 'danger')
+        return redirect(url_for('admin.index'))
+    return render_template('admin/page_editor.html', page=page)
+
+
+@app.route('/api/pages', methods=['POST'])
+@admin_required
+def api_create_page():
+    """Create a new page"""
+    data = request.get_json()
+    title = data.get('title', 'New Page')
+    slug = data.get('slug') or generate_slug(title)
+    template_type = data.get('template_type', 'blank')
+    
+    existing = Page.query.filter_by(slug=slug).first()
+    if existing:
+        return jsonify({'error': 'A page with this slug already exists'}), 400
+    
+    user = get_current_user()
+    page = Page(
+        title=title,
+        slug=slug,
+        project_json=get_page_template(template_type),
+        page_type=template_type,
+        created_by=user.id if user else None
+    )
+    db.session.add(page)
+    db.session.commit()
+    
+    return jsonify({'success': True, 'page_id': page.id, 'slug': page.slug})
+
+
+@app.route('/api/pages/<int:page_id>/load', methods=['GET'])
+@admin_required
+def api_load_page(page_id):
+    """Load page data for GrapesJS editor"""
+    page = db.session.get(Page, page_id)
+    if not page:
+        return jsonify({}), 200
+    
+    data = page.project_json or {}
+    return jsonify(data)
+
+
+@app.route('/api/pages/<int:page_id>/save', methods=['POST'])
+@admin_required
+def api_save_page(page_id):
+    """Save page data from GrapesJS editor"""
+    page = db.session.get(Page, page_id)
+    if not page:
+        return jsonify({'error': 'Page not found'}), 404
+    
+    data = request.get_json()
+    page.project_json = data
+    page.updated_at = datetime.utcnow()
+    db.session.commit()
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/pages/<int:page_id>/publish', methods=['POST'])
+@admin_required
+def api_publish_page(page_id):
+    """Publish a page to make it publicly accessible"""
+    page = db.session.get(Page, page_id)
+    if not page:
+        return jsonify({'error': 'Page not found'}), 404
+    
+    page.is_published = True
+    db.session.commit()
+    
+    return jsonify({'success': True, 'published': True})
+
+
+@app.route('/api/pages/<int:page_id>/unpublish', methods=['POST'])
+@admin_required
+def api_unpublish_page(page_id):
+    """Unpublish a page"""
+    page = db.session.get(Page, page_id)
+    if not page:
+        return jsonify({'error': 'Page not found'}), 404
+    
+    page.is_published = False
+    db.session.commit()
+    
+    return jsonify({'success': True, 'published': False})
+
+
+@app.route('/api/upload-asset', methods=['POST'])
+@admin_required
+def api_upload_asset():
+    """Upload an image or file for use in pages"""
+    if 'file' not in request.files:
+        return jsonify({'error': 'No file provided'}), 400
+    
+    file = request.files['file']
+    if file.filename == '':
+        return jsonify({'error': 'No file selected'}), 400
+    
+    if file:
+        filename = secure_filename(file.filename)
+        unique_filename = f"{secrets.token_hex(8)}_{filename}"
+        file_path = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
+        file.save(file_path)
+        
+        url = url_for('serve_upload', filename=unique_filename, _external=True)
+        return jsonify({
+            'src': url,
+            'data': {'url': url, 'filename': filename}
+        })
+    
+    return jsonify({'error': 'Upload failed'}), 500
+
+
+@app.route('/uploads/<filename>')
+def serve_upload(filename):
+    """Serve uploaded files"""
+    return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
+
+
+@app.route('/api/form-submit/<int:page_id>', methods=['POST'])
+def api_submit_form(page_id):
+    """Handle form submissions from public pages"""
+    page = db.session.get(Page, page_id)
+    if not page:
+        return jsonify({'error': 'Page not found'}), 404
+    
+    data = request.get_json() or request.form.to_dict()
+    
+    submission = FormSubmission(
+        page_id=page_id,
+        form_name=data.get('_form_name', 'Contact Form'),
+        data=data,
+        ip_address=request.remote_addr,
+        user_agent=request.headers.get('User-Agent', '')[:500]
+    )
+    db.session.add(submission)
+    db.session.commit()
+    
+    return jsonify({'success': True, 'message': 'Form submitted successfully'})
+
+
+@app.route('/page/<slug>')
+def view_public_page(slug):
+    """View a published page"""
+    page = Page.query.filter_by(slug=slug, is_published=True).first()
+    if not page:
+        abort(404)
+    
+    project = page.project_json or {}
+    html_content = project.get('html', '')
+    css_content = project.get('css', '')
+    js_content = project.get('javascript', '')
+    
+    return render_template('public_page.html', 
+                          page=page, 
+                          html_content=html_content,
+                          css_content=css_content,
+                          js_content=js_content)
+
+
+from flask import send_from_directory
 
 
 with app.app_context():
