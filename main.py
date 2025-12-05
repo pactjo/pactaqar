@@ -1281,6 +1281,201 @@ def api_get_metrics():
     })
 
 
+@app.route('/api/storage/upload-url', methods=['POST'])
+@login_required
+def get_storage_upload_url():
+    """Get a presigned URL for file upload"""
+    from storage_service import StorageService, ObjectStorageError
+    
+    data = request.get_json()
+    file_type = data.get('file_type', 'document')
+    entity_id = data.get('entity_id', '')
+    
+    try:
+        storage = StorageService()
+        result = storage.get_upload_url(f"{file_type}/{entity_id}" if entity_id else file_type)
+        return jsonify(result)
+    except ObjectStorageError as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/storage/download-url', methods=['POST'])
+@login_required
+def get_storage_download_url():
+    """Get a presigned URL for file download"""
+    from storage_service import StorageService, ObjectStorageError
+    
+    data = request.get_json()
+    object_path = data.get('object_path', '')
+    
+    if not object_path:
+        return jsonify({'error': 'object_path is required'}), 400
+    
+    try:
+        storage = StorageService()
+        url = storage.get_download_url(object_path)
+        return jsonify({'download_url': url})
+    except ObjectStorageError as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/api/contracts/<investment_id>/generate', methods=['POST'])
+@login_required
+def generate_contract(investment_id):
+    """Generate a contract for an investment"""
+    from services import ContractGenerationService
+    
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        return jsonify({'error': 'Investment not found'}), 404
+    
+    user = get_current_user()
+    if str(investment.investor_id) != str(user.id) and user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
+        return jsonify({'error': 'Unauthorized'}), 403
+    
+    property_obj = investment.property
+    spv = property_obj.spv if property_obj else None
+    
+    template_content = None
+    default_template = ContractTemplate.query.filter_by(
+        property_id=property_obj.id,
+        is_default=True,
+        is_active=True
+    ).first()
+    if default_template and default_template.template_content:
+        template_content = default_template.template_content
+    
+    contract_html = ContractGenerationService.generate_contract(
+        investment=investment,
+        investor=user,
+        property_obj=property_obj,
+        spv=spv,
+        template_content=template_content
+    )
+    
+    contract_doc = Document(
+        user=user,
+        property=property_obj,
+        name=f"Contract - {investment.reference_number}",
+        document_type=DocumentType.CONTRACT,
+        file_url=f"/documents/contracts/{investment.id}.html",
+        document_metadata={'contract_html': contract_html}
+    )
+    db.session.add(contract_doc)
+    
+    investment.status = InvestmentStatus.CONTRACT_SENT
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True,
+        'contract_id': str(contract_doc.id),
+        'contract_html': contract_html
+    })
+
+
+@app.route('/api/contracts/<investment_id>/sign', methods=['POST'])
+@login_required
+def api_sign_contract(investment_id):
+    """Sign a contract for an investment via API"""
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        return jsonify({'error': 'Investment not found'}), 404
+    
+    user = get_current_user()
+    if str(investment.investor_id) != str(user.id):
+        return jsonify({'error': 'Unauthorized'}), 403
+    
+    data = request.get_json() or {}
+    signature_data = data.get('signature')
+    
+    document = Document(
+        user=user,
+        property=investment.property,
+        name=f"Investment Contract - {investment.reference_number}",
+        document_type=DocumentType.CONTRACT,
+        file_url=f"/documents/contracts/{investment.id}.pdf",
+        is_signed=True,
+        signed_at=datetime.utcnow()
+    )
+    db.session.add(document)
+    
+    investment.status = InvestmentStatus.CONTRACT_SIGNED
+    investment.contract_signed_at = datetime.utcnow()
+    investment.contract = document
+    
+    db.session.commit()
+    
+    return jsonify({'success': True, 'contract_id': str(document.id)})
+
+
+@app.route('/api/certificates/<shareholder_id>/generate', methods=['POST'])
+@admin_required
+def generate_certificate(shareholder_id):
+    """Generate a share certificate for a shareholder"""
+    from services import ShareCertificateService
+    
+    shareholder = db.session.get(Shareholder, shareholder_id)
+    if not shareholder:
+        return jsonify({'error': 'Shareholder not found'}), 404
+    
+    spv = shareholder.spv
+    property_obj = spv.property if spv else None
+    investment = shareholder.investment
+    
+    certificate_html = ShareCertificateService.generate_certificate(
+        shareholder=shareholder,
+        spv=spv,
+        property_obj=property_obj,
+        investment=investment
+    )
+    
+    cert_doc = Document(
+        user_id=shareholder.investor_id,
+        property=property_obj,
+        name=f"Share Certificate - {shareholder.certificate_number}",
+        document_type=DocumentType.SHARE_CERTIFICATE,
+        file_url=f"/documents/certificates/{shareholder.id}.html",
+        document_metadata={'certificate_html': certificate_html}
+    )
+    db.session.add(cert_doc)
+    
+    shareholder.share_certificate_url = f"/documents/{cert_doc.id}"
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True,
+        'certificate_id': str(cert_doc.id),
+        'certificate_html': certificate_html
+    })
+
+
+@app.route('/documents/<document_id>')
+@login_required
+def view_document(document_id):
+    """View a document"""
+    document = db.session.get(Document, document_id)
+    if not document:
+        flash('Document not found.', 'danger')
+        return redirect(url_for('documents'))
+    
+    user = get_current_user()
+    if document.user_id and str(document.user_id) != str(user.id) and user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
+        flash('You do not have access to this document.', 'danger')
+        return redirect(url_for('documents'))
+    
+    if document.document_metadata and 'contract_html' in document.document_metadata:
+        return document.document_metadata['contract_html']
+    elif document.document_metadata and 'certificate_html' in document.document_metadata:
+        return document.document_metadata['certificate_html']
+    elif document.file_url:
+        return redirect(document.file_url)
+    else:
+        flash('Document content not available.', 'warning')
+        return redirect(url_for('documents'))
+
+
 @app.route('/api/kyc/<kyc_id>/approve', methods=['POST'])
 @admin_required
 def api_approve_kyc(kyc_id):
