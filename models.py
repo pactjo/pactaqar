@@ -588,3 +588,15 @@ class FormSubmission(db.Model):
     
     def __repr__(self):
         return f"<FormSubmission {self.id}>"
+
+
+class SiteSettings(db.Model):
+    __tablename__ = 'site_settings'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    key = Column(String(100), unique=True, nullable=False)
+    value = Column(JSONB, nullable=True)
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp())
+    
+    def __repr__(self):
+        return f"<SiteSettings {self.key}>"

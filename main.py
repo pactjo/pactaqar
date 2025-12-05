@@ -21,7 +21,7 @@ from models import (
     SPV, SPVStatus, Shareholder, ContractTemplate, Investment, InvestmentStatus,
     Payment, PaymentStatus, Refund, Document, DocumentType, Wallet, WalletTransaction,
     Distribution, DistributionType, DistributionPayout, Account, JournalEntry, JournalLine,
-    Event, FeesConfig, LedgerExport, AuditLog, Notification, Page, FormSubmission
+    Event, FeesConfig, LedgerExport, AuditLog, Notification, Page, FormSubmission, SiteSettings
 )
 from werkzeug.utils import secure_filename
 
@@ -1891,12 +1891,207 @@ app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 def get_page_template(template_type):
     """Get predefined page templates for quick page creation"""
     templates = {
-        'blank': {'html': '<div class="container py-5"><h1>New Page</h1><p>Start editing this page...</p></div>', 'css': '', 'javascript': ''},
-        'about': {'html': '<section class="py-5"><div class="container"><h1>About Us</h1><p>Learn more about our company and mission.</p></div></section>', 'css': '', 'javascript': ''},
-        'contact': {'html': '<section class="py-5"><div class="container"><h1>Contact Us</h1><form class="contact-form"><div class="mb-3"><label class="form-label">Name</label><input type="text" class="form-control" name="name"></div><div class="mb-3"><label class="form-label">Email</label><input type="email" class="form-control" name="email"></div><div class="mb-3"><label class="form-label">Message</label><textarea class="form-control" name="message" rows="4"></textarea></div><button type="submit" class="btn btn-primary">Send Message</button></form></div></section>', 'css': '', 'javascript': ''},
-        'faq': {'html': '<section class="py-5"><div class="container"><h1>Frequently Asked Questions</h1><div class="accordion" id="faqAccordion"><div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#faq1">Question 1?</button></h2><div id="faq1" class="accordion-collapse collapse show"><div class="accordion-body">Answer 1</div></div></div></div></div></section>', 'css': '', 'javascript': ''},
-        'gallery': {'html': '<section class="py-5"><div class="container"><h1>Gallery</h1><div class="row g-4"><div class="col-md-4"><img src="https://via.placeholder.com/400" class="img-fluid rounded" alt="Gallery Image"></div><div class="col-md-4"><img src="https://via.placeholder.com/400" class="img-fluid rounded" alt="Gallery Image"></div><div class="col-md-4"><img src="https://via.placeholder.com/400" class="img-fluid rounded" alt="Gallery Image"></div></div></div></section>', 'css': '', 'javascript': ''},
-        'landing': {'html': '<section class="hero-section text-center py-5"><div class="container"><h1 class="display-4">Welcome to Our Platform</h1><p class="lead">Your success starts here.</p><a href="#" class="btn btn-primary btn-lg">Get Started</a></div></section>', 'css': '.hero-section { background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white; }', 'javascript': ''},
+        'blank': {
+            'html': '<div class="container py-5"><h1>New Page</h1><p>Start editing this page by adding blocks from the sidebar...</p></div>',
+            'css': '',
+            'javascript': ''
+        },
+        'about': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">About Us</h1><p class="lead">Learn more about our company and mission</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row align-items-center">
+                    <div class="col-md-6"><img src="https://via.placeholder.com/600x400" class="img-fluid rounded shadow" alt="About Us"></div>
+                    <div class="col-md-6"><h2>Our Story</h2><p>Founded with a vision to democratize real estate investing, PACT makes property investment accessible to everyone. Our platform enables fractional ownership of premium properties.</p><p>We believe that everyone should have the opportunity to build wealth through real estate.</p><a href="/register" class="btn btn-primary">Join Us Today</a></div>
+                </div>
+            </div></section>
+            <section class="py-5" style="background: #f8fafc;"><div class="container text-center">
+                <h2 class="mb-5">Our Values</h2>
+                <div class="row g-4">
+                    <div class="col-md-4"><div class="p-4"><i class="bi bi-shield-check fs-1 text-primary d-block mb-3"></i><h4>Trust</h4><p class="text-muted">Transparency in every transaction</p></div></div>
+                    <div class="col-md-4"><div class="p-4"><i class="bi bi-lightbulb fs-1 text-primary d-block mb-3"></i><h4>Innovation</h4><p class="text-muted">Modern solutions for investing</p></div></div>
+                    <div class="col-md-4"><div class="p-4"><i class="bi bi-people fs-1 text-primary d-block mb-3"></i><h4>Community</h4><p class="text-muted">Growing together as investors</p></div></div>
+                </div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'contact': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">Contact Us</h1><p class="lead">We'd love to hear from you</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row g-5">
+                    <div class="col-md-6">
+                        <h3 class="mb-4">Get in Touch</h3>
+                        <form class="contact-form">
+                            <div class="mb-3"><label class="form-label">Full Name</label><input type="text" class="form-control" name="name" required></div>
+                            <div class="mb-3"><label class="form-label">Email Address</label><input type="email" class="form-control" name="email" required></div>
+                            <div class="mb-3"><label class="form-label">Phone Number</label><input type="tel" class="form-control" name="phone"></div>
+                            <div class="mb-3"><label class="form-label">Subject</label><select class="form-select" name="subject"><option>General Inquiry</option><option>Investment Questions</option><option>Technical Support</option><option>Partnership</option></select></div>
+                            <div class="mb-3"><label class="form-label">Message</label><textarea class="form-control" name="message" rows="5" required></textarea></div>
+                            <button type="submit" class="btn btn-primary btn-lg">Send Message</button>
+                        </form>
+                    </div>
+                    <div class="col-md-6">
+                        <h3 class="mb-4">Contact Information</h3>
+                        <div class="mb-4"><h5><i class="bi bi-geo-alt text-primary me-2"></i>Address</h5><p class="text-muted">123 Investment Street<br>Financial District<br>New York, NY 10001</p></div>
+                        <div class="mb-4"><h5><i class="bi bi-envelope text-primary me-2"></i>Email</h5><p class="text-muted">info@pact-invest.com</p></div>
+                        <div class="mb-4"><h5><i class="bi bi-telephone text-primary me-2"></i>Phone</h5><p class="text-muted">+1 (555) 123-4567</p></div>
+                        <div class="mb-4"><h5><i class="bi bi-clock text-primary me-2"></i>Business Hours</h5><p class="text-muted">Monday - Friday: 9am - 6pm<br>Saturday - Sunday: Closed</p></div>
+                    </div>
+                </div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'faq': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">FAQ</h1><p class="lead">Frequently Asked Questions</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row justify-content-center"><div class="col-lg-8">
+                    <div class="accordion" id="faqAccordion">
+                        <div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#faq1">What is fractional real estate investing?</button></h2><div id="faq1" class="accordion-collapse collapse show"><div class="accordion-body">Fractional investing allows you to purchase a share of a property rather than the entire asset. This makes real estate investment accessible with smaller amounts of capital.</div></div></div>
+                        <div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq2">What is the minimum investment?</button></h2><div id="faq2" class="accordion-collapse collapse"><div class="accordion-body">Our minimum investment starts at $1,000, making it accessible for investors at various financial levels.</div></div></div>
+                        <div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq3">How do I receive returns?</button></h2><div id="faq3" class="accordion-collapse collapse"><div class="accordion-body">Returns are distributed quarterly to your wallet. You can withdraw funds or reinvest at any time.</div></div></div>
+                        <div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq4">Is my investment secure?</button></h2><div id="faq4" class="accordion-collapse collapse"><div class="accordion-body">Yes, all investments are backed by real property assets and managed through legally structured SPVs (Special Purpose Vehicles).</div></div></div>
+                        <div class="accordion-item"><h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#faq5">How do I get started?</button></h2><div id="faq5" class="accordion-collapse collapse"><div class="accordion-body">Simply create an account, complete our KYC verification, browse available properties, and make your first investment!</div></div></div>
+                    </div>
+                </div></div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'gallery': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">Our Properties</h1><p class="lead">Explore our premium real estate portfolio</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row g-4">
+                    <div class="col-md-4"><div class="card h-100 shadow-sm"><img src="https://via.placeholder.com/400x300" class="card-img-top" alt="Property"><div class="card-body"><h5 class="card-title">Luxury Apartment</h5><p class="card-text text-muted">Modern living in the heart of the city</p></div></div></div>
+                    <div class="col-md-4"><div class="card h-100 shadow-sm"><img src="https://via.placeholder.com/400x300" class="card-img-top" alt="Property"><div class="card-body"><h5 class="card-title">Commercial Office</h5><p class="card-text text-muted">Prime business location</p></div></div></div>
+                    <div class="col-md-4"><div class="card h-100 shadow-sm"><img src="https://via.placeholder.com/400x300" class="card-img-top" alt="Property"><div class="card-body"><h5 class="card-title">Retail Space</h5><p class="card-text text-muted">High-traffic shopping area</p></div></div></div>
+                    <div class="col-md-4"><div class="card h-100 shadow-sm"><img src="https://via.placeholder.com/400x300" class="card-img-top" alt="Property"><div class="card-body"><h5 class="card-title">Beachfront Villa</h5><p class="card-text text-muted">Exclusive coastal property</p></div></div></div>
+                    <div class="col-md-4"><div class="card h-100 shadow-sm"><img src="https://via.placeholder.com/400x300" class="card-img-top" alt="Property"><div class="card-body"><h5 class="card-title">Industrial Warehouse</h5><p class="card-text text-muted">Strategic logistics hub</p></div></div></div>
+                    <div class="col-md-4"><div class="card h-100 shadow-sm"><img src="https://via.placeholder.com/400x300" class="card-img-top" alt="Property"><div class="card-body"><h5 class="card-title">Student Housing</h5><p class="card-text text-muted">Near major university</p></div></div></div>
+                </div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'landing': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white; min-height: 80vh; display: flex; align-items: center;">
+                <div class="container">
+                    <h1 class="display-3 fw-bold mb-4">Invest in Premium Real Estate</h1>
+                    <p class="lead mb-4 opacity-90">Build wealth through fractional property investment. Start with as little as $1,000.</p>
+                    <div class="d-flex gap-3 justify-content-center"><a href="/register" class="btn btn-light btn-lg">Get Started Free</a><a href="/properties" class="btn btn-outline-light btn-lg">View Properties</a></div>
+                    <div class="row mt-5 pt-4">
+                        <div class="col-md-4"><h3 class="display-5 fw-bold">$50M+</h3><p class="opacity-75">Properties Under Management</p></div>
+                        <div class="col-md-4"><h3 class="display-5 fw-bold">12%</h3><p class="opacity-75">Average Annual Returns</p></div>
+                        <div class="col-md-4"><h3 class="display-5 fw-bold">5,000+</h3><p class="opacity-75">Happy Investors</p></div>
+                    </div>
+                </div>
+            </section>
+            <section class="py-5"><div class="container text-center">
+                <h2 class="mb-5">Why Choose PACT?</h2>
+                <div class="row g-4">
+                    <div class="col-md-4"><div class="p-4"><i class="bi bi-shield-check fs-1 text-primary d-block mb-3"></i><h4>Secure & Regulated</h4><p class="text-muted">All investments are legally structured and protected</p></div></div>
+                    <div class="col-md-4"><div class="p-4"><i class="bi bi-graph-up-arrow fs-1 text-primary d-block mb-3"></i><h4>Strong Returns</h4><p class="text-muted">Competitive returns from premium properties</p></div></div>
+                    <div class="col-md-4"><div class="p-4"><i class="bi bi-cash-stack fs-1 text-primary d-block mb-3"></i><h4>Low Minimum</h4><p class="text-muted">Start investing with just $1,000</p></div></div>
+                </div>
+            </div></section>
+            <section class="py-5" style="background: #f8fafc;"><div class="container text-center">
+                <h2 class="mb-4">Ready to Start Investing?</h2>
+                <p class="lead text-muted mb-4">Join thousands of investors building wealth through real estate.</p>
+                <a href="/register" class="btn btn-primary btn-lg">Create Your Free Account</a>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'blog': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">Blog</h1><p class="lead">Insights and updates from our team</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row g-4">
+                    <div class="col-md-4"><div class="card h-100"><img src="https://via.placeholder.com/400x250" class="card-img-top" alt="Blog Post"><div class="card-body"><span class="badge bg-primary mb-2">Investment</span><h5 class="card-title">Getting Started with Real Estate Investing</h5><p class="card-text text-muted">Learn the basics of real estate investment and how to build your portfolio.</p><a href="#" class="btn btn-outline-primary btn-sm">Read More</a></div><div class="card-footer text-muted"><small>December 1, 2024</small></div></div></div>
+                    <div class="col-md-4"><div class="card h-100"><img src="https://via.placeholder.com/400x250" class="card-img-top" alt="Blog Post"><div class="card-body"><span class="badge bg-success mb-2">Market</span><h5 class="card-title">Real Estate Market Trends 2024</h5><p class="card-text text-muted">Analysis of current market conditions and investment opportunities.</p><a href="#" class="btn btn-outline-primary btn-sm">Read More</a></div><div class="card-footer text-muted"><small>November 28, 2024</small></div></div></div>
+                    <div class="col-md-4"><div class="card h-100"><img src="https://via.placeholder.com/400x250" class="card-img-top" alt="Blog Post"><div class="card-body"><span class="badge bg-info mb-2">Tips</span><h5 class="card-title">Diversifying Your Investment Portfolio</h5><p class="card-text text-muted">Strategies for building a balanced real estate portfolio.</p><a href="#" class="btn btn-outline-primary btn-sm">Read More</a></div><div class="card-footer text-muted"><small>November 20, 2024</small></div></div></div>
+                </div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'events': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">Events</h1><p class="lead">Join us at our upcoming events</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row g-4">
+                    <div class="col-12"><div class="card border-primary"><div class="card-body"><div class="row align-items-center"><div class="col-md-2 text-center"><div class="bg-primary text-white p-3 rounded"><h3 class="mb-0">15</h3><p class="mb-0">DEC</p></div></div><div class="col-md-7"><h4>Investor Summit 2024</h4><p class="text-muted mb-0"><i class="bi bi-geo-alt me-2"></i>Virtual Event | <i class="bi bi-clock ms-2 me-2"></i>2:00 PM EST</p></div><div class="col-md-3 text-end"><a href="#" class="btn btn-primary">Register Now</a></div></div></div></div></div>
+                    <div class="col-12"><div class="card"><div class="card-body"><div class="row align-items-center"><div class="col-md-2 text-center"><div class="bg-secondary text-white p-3 rounded"><h3 class="mb-0">22</h3><p class="mb-0">DEC</p></div></div><div class="col-md-7"><h4>Property Showcase Webinar</h4><p class="text-muted mb-0"><i class="bi bi-geo-alt me-2"></i>Online | <i class="bi bi-clock ms-2 me-2"></i>11:00 AM EST</p></div><div class="col-md-3 text-end"><a href="#" class="btn btn-outline-primary">Learn More</a></div></div></div></div></div>
+                </div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'menu': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">Our Services</h1><p class="lead">Investment solutions tailored to your needs</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row g-4">
+                    <div class="col-md-6"><div class="card h-100 border-0 shadow-sm"><div class="card-body p-4"><h4><i class="bi bi-building text-primary me-2"></i>Residential Investment</h4><p class="text-muted">Invest in premium residential properties including apartments, condos, and single-family homes.</p><ul class="list-unstyled"><li class="mb-2"><i class="bi bi-check text-success me-2"></i>Minimum: $1,000</li><li class="mb-2"><i class="bi bi-check text-success me-2"></i>Expected Return: 8-12%</li><li class="mb-2"><i class="bi bi-check text-success me-2"></i>Quarterly Distributions</li></ul><a href="/properties" class="btn btn-primary">View Properties</a></div></div></div>
+                    <div class="col-md-6"><div class="card h-100 border-0 shadow-sm"><div class="card-body p-4"><h4><i class="bi bi-shop text-primary me-2"></i>Commercial Investment</h4><p class="text-muted">Access commercial real estate including office spaces, retail locations, and mixed-use developments.</p><ul class="list-unstyled"><li class="mb-2"><i class="bi bi-check text-success me-2"></i>Minimum: $5,000</li><li class="mb-2"><i class="bi bi-check text-success me-2"></i>Expected Return: 10-15%</li><li class="mb-2"><i class="bi bi-check text-success me-2"></i>Monthly Distributions</li></ul><a href="/properties" class="btn btn-primary">View Properties</a></div></div></div>
+                </div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'team': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">Our Team</h1><p class="lead">Meet the experts behind PACT</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row g-4 justify-content-center">
+                    <div class="col-md-4 text-center"><div class="card border-0 shadow-sm"><div class="card-body p-4"><img src="https://via.placeholder.com/200" class="rounded-circle mb-3" alt="Team Member"><h5>Jane Smith</h5><p class="text-primary mb-2">CEO & Founder</p><p class="text-muted small">20+ years in real estate investment</p><div class="d-flex justify-content-center gap-2"><a href="#" class="btn btn-sm btn-outline-primary"><i class="bi bi-linkedin"></i></a><a href="#" class="btn btn-sm btn-outline-primary"><i class="bi bi-twitter"></i></a></div></div></div></div>
+                    <div class="col-md-4 text-center"><div class="card border-0 shadow-sm"><div class="card-body p-4"><img src="https://via.placeholder.com/200" class="rounded-circle mb-3" alt="Team Member"><h5>John Davis</h5><p class="text-primary mb-2">Chief Investment Officer</p><p class="text-muted small">Former Goldman Sachs Managing Director</p><div class="d-flex justify-content-center gap-2"><a href="#" class="btn btn-sm btn-outline-primary"><i class="bi bi-linkedin"></i></a><a href="#" class="btn btn-sm btn-outline-primary"><i class="bi bi-twitter"></i></a></div></div></div></div>
+                    <div class="col-md-4 text-center"><div class="card border-0 shadow-sm"><div class="card-body p-4"><img src="https://via.placeholder.com/200" class="rounded-circle mb-3" alt="Team Member"><h5>Emily Brown</h5><p class="text-primary mb-2">Head of Operations</p><p class="text-muted small">15+ years in property management</p><div class="d-flex justify-content-center gap-2"><a href="#" class="btn btn-sm btn-outline-primary"><i class="bi bi-linkedin"></i></a><a href="#" class="btn btn-sm btn-outline-primary"><i class="bi bi-twitter"></i></a></div></div></div></div>
+                </div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'pricing': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">Investment Plans</h1><p class="lead">Choose the right plan for your investment goals</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row g-4 justify-content-center">
+                    <div class="col-md-4"><div class="card h-100 text-center"><div class="card-header py-3 bg-light"><h5 class="mb-0">Starter</h5></div><div class="card-body"><h2 class="display-5 fw-bold mb-0">$1,000</h2><p class="text-muted">Minimum Investment</p><hr><ul class="list-unstyled text-start mb-4"><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Access all properties</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Quarterly distributions</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Basic reporting</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Email support</li></ul><a href="/register" class="btn btn-outline-primary btn-lg w-100">Get Started</a></div></div></div>
+                    <div class="col-md-4"><div class="card h-100 text-center border-primary"><div class="card-header py-3 bg-primary text-white"><h5 class="mb-0">Premium</h5><span class="badge bg-warning">Most Popular</span></div><div class="card-body"><h2 class="display-5 fw-bold mb-0">$10,000</h2><p class="text-muted">Minimum Investment</p><hr><ul class="list-unstyled text-start mb-4"><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Priority property access</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Monthly distributions</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Advanced analytics</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Dedicated support</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Tax documents</li></ul><a href="/register" class="btn btn-primary btn-lg w-100">Get Started</a></div></div></div>
+                    <div class="col-md-4"><div class="card h-100 text-center"><div class="card-header py-3 bg-dark text-white"><h5 class="mb-0">Enterprise</h5></div><div class="card-body"><h2 class="display-5 fw-bold mb-0">$100,000+</h2><p class="text-muted">Minimum Investment</p><hr><ul class="list-unstyled text-start mb-4"><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Exclusive opportunities</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Custom distributions</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Personal advisor</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>White-glove service</li><li class="py-2"><i class="bi bi-check2 text-success me-2"></i>Co-investment options</li></ul><a href="/page/contact" class="btn btn-dark btn-lg w-100">Contact Us</a></div></div></div>
+                </div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
+        'testimonials': {
+            'html': '''<section class="py-5 text-center" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); color: white;">
+                <div class="container"><h1 class="display-4 fw-bold">Testimonials</h1><p class="lead">What our investors say about us</p></div>
+            </section>
+            <section class="py-5"><div class="container">
+                <div class="row g-4">
+                    <div class="col-md-4"><div class="card h-100 border-0 shadow-sm"><div class="card-body p-4"><div class="mb-3"><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i></div><p class="mb-4">"PACT made real estate investing accessible for me. The returns have been fantastic and the platform is incredibly easy to use!"</p><div class="d-flex align-items-center"><img src="https://via.placeholder.com/60" class="rounded-circle me-3" alt="Investor"><div><strong>Sarah Johnson</strong><br><small class="text-muted">Investor since 2022</small></div></div></div></div></div>
+                    <div class="col-md-4"><div class="card h-100 border-0 shadow-sm"><div class="card-body p-4"><div class="mb-3"><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i></div><p class="mb-4">"The transparency and quality of properties on this platform is unmatched. I've diversified my portfolio significantly."</p><div class="d-flex align-items-center"><img src="https://via.placeholder.com/60" class="rounded-circle me-3" alt="Investor"><div><strong>Michael Chen</strong><br><small class="text-muted">Investor since 2023</small></div></div></div></div></div>
+                    <div class="col-md-4"><div class="card h-100 border-0 shadow-sm"><div class="card-body p-4"><div class="mb-3"><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i><i class="bi bi-star-fill text-warning"></i></div><p class="mb-4">"Excellent customer support and the quarterly distributions are always on time. Highly recommend PACT!"</p><div class="d-flex align-items-center"><img src="https://via.placeholder.com/60" class="rounded-circle me-3" alt="Investor"><div><strong>Emily Rodriguez</strong><br><small class="text-muted">Investor since 2022</small></div></div></div></div></div>
+                </div>
+            </div></section>''',
+            'css': '',
+            'javascript': ''
+        },
     }
     return templates.get(template_type, templates['blank'])
 
@@ -2047,6 +2242,57 @@ def api_submit_form(page_id):
     db.session.commit()
     
     return jsonify({'success': True, 'message': 'Form submitted successfully'})
+
+
+@app.route('/api/site-settings', methods=['GET'])
+@admin_required
+def api_get_site_settings():
+    """Get all site settings"""
+    settings = {}
+    for s in SiteSettings.query.all():
+        settings[s.key] = s.value
+    return jsonify(settings)
+
+
+@app.route('/api/site-settings', methods=['POST'])
+@admin_required
+def api_save_site_settings():
+    """Save site settings"""
+    data = request.get_json()
+    
+    for key, value in data.items():
+        setting = SiteSettings.query.filter_by(key=key).first()
+        if setting:
+            setting.value = value
+        else:
+            setting = SiteSettings(key=key, value=value)
+            db.session.add(setting)
+    
+    db.session.commit()
+    return jsonify({'success': True})
+
+
+@app.route('/api/site-settings/<key>', methods=['GET'])
+def api_get_site_setting(key):
+    """Get a specific site setting"""
+    setting = SiteSettings.query.filter_by(key=key).first()
+    if not setting:
+        return jsonify({'value': None})
+    return jsonify({'value': setting.value})
+
+
+@app.route('/api/all-pages', methods=['GET'])
+@admin_required
+def api_get_all_pages():
+    """Get all pages for navigation management"""
+    pages = Page.query.order_by(Page.title).all()
+    return jsonify([{
+        'id': p.id,
+        'title': p.title,
+        'slug': p.slug,
+        'is_published': p.is_published,
+        'page_type': p.page_type
+    } for p in pages])
 
 
 @app.route('/page/<slug>')
