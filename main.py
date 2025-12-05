@@ -1,0 +1,1289 @@
+import os
+import uuid
+import json
+import secrets
+import hashlib
+from datetime import datetime, date, timedelta
+from decimal import Decimal
+from functools import wraps
+
+from flask import Flask, request, jsonify, render_template, redirect, url_for, flash, session, abort
+from flask_admin import Admin, AdminIndexView, expose
+from flask_admin.contrib.sqla import ModelView
+from werkzeug.security import generate_password_hash, check_password_hash
+from sqlalchemy import func, or_
+
+from models import (
+    db, User, UserRole, KYC, KYCStatus, Property, PropertyStatus,
+    SPV, SPVStatus, Shareholder, ContractTemplate, Investment, InvestmentStatus,
+    Payment, PaymentStatus, Refund, Document, DocumentType, Wallet, WalletTransaction,
+    Distribution, DistributionType, DistributionPayout, Account, JournalEntry, JournalLine,
+    Event, FeesConfig, LedgerExport, AuditLog, Notification
+)
+
+
+app = Flask(__name__)
+app.secret_key = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
+app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL")
+app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+    "pool_recycle": 300,
+    "pool_pre_ping": True,
+}
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+db.init_app(app)
+
+
+def generate_reference_number():
+    return f"INV-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(4).upper()}"
+
+
+def generate_slug(title):
+    slug = title.lower().replace(' ', '-')
+    slug = ''.join(c for c in slug if c.isalnum() or c == '-')
+    return f"{slug}-{secrets.token_hex(4)}"
+
+
+def login_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session:
+            if request.is_json:
+                return jsonify({'error': 'Authentication required'}), 401
+            flash('Please log in to access this page.', 'warning')
+            return redirect(url_for('login', next=request.url))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def admin_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session:
+            if request.is_json:
+                return jsonify({'error': 'Authentication required'}), 401
+            flash('Please log in to access this page.', 'warning')
+            return redirect(url_for('login', next=request.url))
+        user = db.session.get(User, session['user_id'])
+        if not user or user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
+            if request.is_json:
+                return jsonify({'error': 'Admin access required'}), 403
+            flash('You do not have permission to access this page.', 'danger')
+            return redirect(url_for('index'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def kyc_required(f):
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session:
+            return redirect(url_for('login', next=request.url))
+        user = db.session.get(User, session['user_id'])
+        if not user or not user.kyc or user.kyc.status != KYCStatus.APPROVED:
+            flash('Please complete your KYC verification to proceed.', 'warning')
+            return redirect(url_for('kyc_onboarding'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def get_current_user():
+    if 'user_id' in session:
+        return db.session.get(User, session['user_id'])
+    return None
+
+
+class SecureAdminIndexView(AdminIndexView):
+    @expose('/')
+    def index(self):
+        if 'user_id' not in session:
+            return redirect(url_for('login', next=request.url))
+        user = db.session.get(User, session['user_id'])
+        if not user or user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
+            flash('Admin access required.', 'danger')
+            return redirect(url_for('index'))
+        
+        stats = {
+            'total_users': db.session.query(func.count(User.id)).scalar(),
+            'total_properties': db.session.query(func.count(Property.id)).scalar(),
+            'total_investments': db.session.query(func.count(Investment.id)).scalar(),
+            'pending_kyc': db.session.query(func.count(KYC.id)).filter(KYC.status == KYCStatus.SUBMITTED).scalar(),
+            'total_funding': db.session.query(func.sum(Property.current_funding)).scalar() or 0,
+            'active_properties': db.session.query(func.count(Property.id)).filter(Property.status == PropertyStatus.FUNDING).scalar(),
+        }
+        return self.render('admin/index.html', stats=stats)
+
+
+class SecureModelView(ModelView):
+    def is_accessible(self):
+        if 'user_id' not in session:
+            return False
+        user = db.session.get(User, session['user_id'])
+        return user and user.role in [UserRole.ADMIN, UserRole.SUPER_ADMIN]
+
+    def inaccessible_callback(self, name, **kwargs):
+        flash('Please log in as admin to access this page.', 'warning')
+        return redirect(url_for('login', next=request.url))
+
+
+class UserAdminView(SecureModelView):
+    column_list = ['email', 'first_name', 'last_name', 'role', 'is_active', 'created_at']
+    column_searchable_list = ['email', 'first_name', 'last_name']
+    column_filters = ['role', 'is_active', 'created_at']
+    form_excluded_columns = ['password_hash', 'investments', 'wallet', 'documents']
+
+
+class PropertyAdminView(SecureModelView):
+    column_list = ['title', 'property_type', 'funding_target', 'current_funding', 'ticket_price', 'status', 'created_at']
+    column_searchable_list = ['title', 'city', 'country']
+    column_filters = ['status', 'property_type', 'created_at']
+    form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates']
+
+
+class InvestmentAdminView(SecureModelView):
+    column_list = ['reference_number', 'investor', 'property', 'amount', 'tickets_purchased', 'status', 'created_at']
+    column_searchable_list = ['reference_number']
+    column_filters = ['status', 'created_at']
+
+
+class PaymentAdminView(SecureModelView):
+    column_list = ['investment', 'amount', 'status', 'payment_method', 'created_at', 'processed_at']
+    column_filters = ['status', 'payment_method', 'created_at']
+
+
+class KYCAdminView(SecureModelView):
+    column_list = ['user', 'status', 'nationality', 'accredited_investor', 'submitted_at', 'reviewed_at']
+    column_filters = ['status', 'accredited_investor', 'submitted_at']
+
+
+class SPVAdminView(SecureModelView):
+    column_list = ['name', 'property', 'status', 'total_shares', 'share_price', 'created_at']
+    column_filters = ['status', 'created_at']
+
+
+class DocumentAdminView(SecureModelView):
+    column_list = ['name', 'document_type', 'user', 'property', 'is_signed', 'created_at']
+    column_filters = ['document_type', 'is_signed', 'created_at']
+
+
+class ContractTemplateAdminView(SecureModelView):
+    column_list = ['name', 'property', 'is_active', 'is_default', 'version', 'created_at']
+    column_filters = ['is_active', 'is_default', 'created_at']
+
+
+admin = Admin(app, name='PACT Admin', index_view=SecureAdminIndexView())
+admin.add_view(UserAdminView(User, db.session, name='Users', category='User Management'))
+admin.add_view(KYCAdminView(KYC, db.session, name='KYC Applications', category='User Management'))
+admin.add_view(PropertyAdminView(Property, db.session, name='Properties', category='Property Management'))
+admin.add_view(SPVAdminView(SPV, db.session, name='SPVs', category='Property Management'))
+admin.add_view(ContractTemplateAdminView(ContractTemplate, db.session, name='Contract Templates', category='Property Management'))
+admin.add_view(InvestmentAdminView(Investment, db.session, name='Investments', category='Transactions'))
+admin.add_view(PaymentAdminView(Payment, db.session, name='Payments', category='Transactions'))
+admin.add_view(SecureModelView(Refund, db.session, name='Refunds', category='Transactions'))
+admin.add_view(DocumentAdminView(Document, db.session, name='Documents', category='Documents'))
+admin.add_view(SecureModelView(Shareholder, db.session, name='Shareholders', category='SPV Management'))
+admin.add_view(SecureModelView(Distribution, db.session, name='Distributions', category='SPV Management'))
+admin.add_view(SecureModelView(Account, db.session, name='Accounts', category='Accounting'))
+admin.add_view(SecureModelView(JournalEntry, db.session, name='Journal Entries', category='Accounting'))
+admin.add_view(SecureModelView(FeesConfig, db.session, name='Fees Config', category='Settings'))
+admin.add_view(SecureModelView(LedgerExport, db.session, name='Ledger Exports', category='Accounting'))
+
+
+@app.context_processor
+def inject_user():
+    return dict(current_user=get_current_user())
+
+
+@app.route('/')
+def index():
+    properties = Property.query.filter(
+        Property.status.in_([PropertyStatus.PUBLISHED, PropertyStatus.FUNDING])
+    ).order_by(Property.created_at.desc()).limit(6).all()
+    return render_template('index.html', properties=properties)
+
+
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip().lower()
+        password = request.form.get('password', '')
+        confirm_password = request.form.get('confirm_password', '')
+        first_name = request.form.get('first_name', '').strip()
+        last_name = request.form.get('last_name', '').strip()
+        
+        if not email or not password:
+            flash('Email and password are required.', 'danger')
+            return render_template('register.html')
+        
+        if password != confirm_password:
+            flash('Passwords do not match.', 'danger')
+            return render_template('register.html')
+        
+        if len(password) < 8:
+            flash('Password must be at least 8 characters.', 'danger')
+            return render_template('register.html')
+        
+        existing_user = User.query.filter_by(email=email).first()
+        if existing_user:
+            flash('An account with this email already exists.', 'danger')
+            return render_template('register.html')
+        
+        user = User(
+            email=email,
+            password_hash=generate_password_hash(password),
+            first_name=first_name,
+            last_name=last_name,
+            role=UserRole.INVESTOR
+        )
+        db.session.add(user)
+        
+        wallet = Wallet(user=user)
+        db.session.add(wallet)
+        
+        kyc = KYC(user=user)
+        db.session.add(kyc)
+        
+        db.session.commit()
+        
+        session['user_id'] = str(user.id)
+        flash('Registration successful! Please complete your KYC verification.', 'success')
+        return redirect(url_for('kyc_onboarding'))
+    
+    return render_template('register.html')
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        email = request.form.get('email', '').strip().lower()
+        password = request.form.get('password', '')
+        
+        user = User.query.filter_by(email=email).first()
+        
+        if user and check_password_hash(user.password_hash, password):
+            if not user.is_active:
+                flash('Your account has been deactivated.', 'danger')
+                return render_template('login.html')
+            
+            session['user_id'] = str(user.id)
+            user.last_login = datetime.utcnow()
+            db.session.commit()
+            
+            next_page = request.args.get('next')
+            if next_page:
+                return redirect(next_page)
+            
+            if user.role in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
+                return redirect(url_for('admin.index'))
+            
+            return redirect(url_for('investor_dashboard'))
+        
+        flash('Invalid email or password.', 'danger')
+    
+    return render_template('login.html')
+
+
+@app.route('/logout')
+def logout():
+    session.pop('user_id', None)
+    flash('You have been logged out.', 'info')
+    return redirect(url_for('index'))
+
+
+@app.route('/kyc', methods=['GET', 'POST'])
+@login_required
+def kyc_onboarding():
+    user = get_current_user()
+    kyc = user.kyc
+    
+    if not kyc:
+        kyc = KYC(user=user)
+        db.session.add(kyc)
+        db.session.commit()
+    
+    if request.method == 'POST':
+        kyc.date_of_birth = datetime.strptime(request.form.get('date_of_birth'), '%Y-%m-%d').date() if request.form.get('date_of_birth') else None
+        kyc.nationality = request.form.get('nationality')
+        kyc.country_of_residence = request.form.get('country_of_residence')
+        kyc.address_line1 = request.form.get('address_line1')
+        kyc.address_line2 = request.form.get('address_line2')
+        kyc.city = request.form.get('city')
+        kyc.state = request.form.get('state')
+        kyc.postal_code = request.form.get('postal_code')
+        kyc.id_type = request.form.get('id_type')
+        kyc.id_number = request.form.get('id_number')
+        kyc.accredited_investor = request.form.get('accredited_investor') == 'on'
+        kyc.risk_acknowledgement = request.form.get('risk_acknowledgement') == 'on'
+        kyc.terms_accepted = request.form.get('terms_accepted') == 'on'
+        
+        if kyc.terms_accepted and kyc.risk_acknowledgement:
+            kyc.status = KYCStatus.SUBMITTED
+            kyc.submitted_at = datetime.utcnow()
+            flash('Your KYC application has been submitted for review.', 'success')
+        else:
+            kyc.status = KYCStatus.PENDING
+            flash('Please accept the terms and risk acknowledgement to submit your KYC.', 'warning')
+        
+        db.session.commit()
+        return redirect(url_for('investor_dashboard'))
+    
+    return render_template('kyc_onboarding.html', kyc=kyc)
+
+
+@app.route('/properties')
+def properties_list():
+    page = request.args.get('page', 1, type=int)
+    properties = Property.query.filter(
+        Property.status.in_([PropertyStatus.PUBLISHED, PropertyStatus.FUNDING])
+    ).order_by(Property.created_at.desc()).paginate(page=page, per_page=12)
+    return render_template('properties.html', properties=properties)
+
+
+@app.route('/properties/<slug>')
+def property_detail(slug):
+    property = Property.query.filter_by(slug=slug).first_or_404()
+    return render_template('property_detail.html', property=property)
+
+
+@app.route('/invest/<property_id>', methods=['GET', 'POST'])
+@login_required
+@kyc_required
+def invest(property_id):
+    property = db.session.get(Property, property_id)
+    if not property or property.status not in [PropertyStatus.PUBLISHED, PropertyStatus.FUNDING]:
+        flash('This property is not available for investment.', 'danger')
+        return redirect(url_for('properties_list'))
+    
+    user = get_current_user()
+    
+    if request.method == 'POST':
+        tickets = int(request.form.get('tickets', 1))
+        amount = Decimal(str(tickets)) * property.ticket_price
+        
+        if property.max_investment and amount > property.max_investment:
+            flash(f'Maximum investment is {property.max_investment}.', 'danger')
+            return render_template('invest.html', property=property)
+        
+        if property.min_investment and amount < property.min_investment:
+            flash(f'Minimum investment is {property.min_investment}.', 'danger')
+            return render_template('invest.html', property=property)
+        
+        available_tickets = (property.total_tickets or 0) - (property.tickets_sold or 0)
+        if property.total_tickets and tickets > available_tickets:
+            flash(f'Only {available_tickets} tickets are available.', 'danger')
+            return render_template('invest.html', property=property)
+        
+        platform_fee = amount * Decimal('0.02')
+        net_amount = amount - platform_fee
+        
+        investment = Investment(
+            investor=user,
+            property=property,
+            reference_number=generate_reference_number(),
+            tickets_purchased=tickets,
+            amount=amount,
+            platform_fee=platform_fee,
+            net_amount=net_amount,
+            status=InvestmentStatus.PENDING
+        )
+        db.session.add(investment)
+        db.session.commit()
+        
+        return redirect(url_for('contract_review', investment_id=investment.id))
+    
+    return render_template('invest.html', property=property)
+
+
+@app.route('/contract/<investment_id>')
+@login_required
+def contract_review(investment_id):
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        flash('Investment not found.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    user = get_current_user()
+    if str(investment.investor_id) != str(user.id):
+        flash('You do not have access to this investment.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    template = ContractTemplate.query.filter_by(
+        property_id=investment.property_id,
+        is_active=True
+    ).first()
+    
+    if not template:
+        template = ContractTemplate.query.filter_by(is_default=True, is_active=True).first()
+    
+    return render_template('contract_review.html', investment=investment, template=template)
+
+
+@app.route('/sign-contract/<investment_id>', methods=['POST'])
+@login_required
+def sign_contract(investment_id):
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        flash('Investment not found.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    user = get_current_user()
+    if str(investment.investor_id) != str(user.id):
+        flash('Unauthorized.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    investment.status = InvestmentStatus.CONTRACT_SIGNED
+    investment.contract_signed_at = datetime.utcnow()
+    
+    document = Document(
+        user=user,
+        property=investment.property,
+        name=f"Investment Contract - {investment.reference_number}",
+        document_type=DocumentType.CONTRACT,
+        file_url=f"/documents/contracts/{investment.id}.pdf",
+        is_signed=True,
+        signed_at=datetime.utcnow()
+    )
+    db.session.add(document)
+    investment.contract = document
+    
+    db.session.commit()
+    
+    return redirect(url_for('payment_page', investment_id=investment.id))
+
+
+@app.route('/payment/<investment_id>')
+@login_required
+def payment_page(investment_id):
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        flash('Investment not found.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    user = get_current_user()
+    if str(investment.investor_id) != str(user.id):
+        flash('You do not have access to this payment.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    if investment.status not in [InvestmentStatus.CONTRACT_SIGNED, InvestmentStatus.PAYMENT_PENDING]:
+        flash('Please sign the contract first.', 'warning')
+        return redirect(url_for('contract_review', investment_id=investment.id))
+    
+    investment.status = InvestmentStatus.PAYMENT_PENDING
+    db.session.commit()
+    
+    return render_template('payment.html', investment=investment)
+
+
+@app.route('/dashboard')
+@login_required
+def investor_dashboard():
+    user = get_current_user()
+    
+    investments = Investment.query.filter_by(investor_id=user.id).order_by(Investment.created_at.desc()).all()
+    
+    wallet = user.wallet
+    if not wallet:
+        wallet = Wallet(user=user)
+        db.session.add(wallet)
+        db.session.commit()
+    
+    stats = {
+        'total_invested': sum(i.amount for i in investments if i.status == InvestmentStatus.COMPLETED) or Decimal('0'),
+        'active_investments': len([i for i in investments if i.status == InvestmentStatus.COMPLETED]),
+        'pending_investments': len([i for i in investments if i.status in [InvestmentStatus.PENDING, InvestmentStatus.CONTRACT_SENT, InvestmentStatus.PAYMENT_PENDING]]),
+        'total_returns': wallet.total_returns or Decimal('0'),
+    }
+    
+    notifications = Notification.query.filter_by(user_id=user.id, is_read=False).order_by(Notification.created_at.desc()).limit(5).all()
+    
+    return render_template('dashboard.html', 
+                          user=user, 
+                          investments=investments, 
+                          wallet=wallet, 
+                          stats=stats,
+                          notifications=notifications)
+
+
+@app.route('/wallet')
+@login_required
+def wallet_page():
+    user = get_current_user()
+    wallet = user.wallet
+    
+    if not wallet:
+        wallet = Wallet(user=user)
+        db.session.add(wallet)
+        db.session.commit()
+    
+    transactions = WalletTransaction.query.filter_by(wallet_id=wallet.id).order_by(WalletTransaction.created_at.desc()).limit(50).all()
+    
+    return render_template('wallet.html', wallet=wallet, transactions=transactions)
+
+
+@app.route('/documents')
+@login_required
+def documents_page():
+    user = get_current_user()
+    documents = Document.query.filter_by(user_id=user.id).order_by(Document.created_at.desc()).all()
+    return render_template('documents.html', documents=documents)
+
+
+@app.route('/api/properties', methods=['POST'])
+@admin_required
+def api_create_property():
+    data = request.get_json()
+    
+    property = Property(
+        title=data['title'],
+        slug=generate_slug(data['title']),
+        description=data.get('description'),
+        short_description=data.get('short_description'),
+        property_type=data.get('property_type'),
+        address=data.get('address'),
+        city=data.get('city'),
+        state=data.get('state'),
+        country=data.get('country'),
+        postal_code=data.get('postal_code'),
+        funding_target=Decimal(str(data['funding_target'])),
+        ticket_price=Decimal(str(data['ticket_price'])),
+        min_investment=Decimal(str(data.get('min_investment', 0))) if data.get('min_investment') else None,
+        max_investment=Decimal(str(data.get('max_investment', 0))) if data.get('max_investment') else None,
+        total_tickets=data.get('total_tickets'),
+        expected_roi=Decimal(str(data.get('expected_roi', 0))) if data.get('expected_roi') else None,
+        expected_rental_yield=Decimal(str(data.get('expected_rental_yield', 0))) if data.get('expected_rental_yield') else None,
+        investment_term_months=data.get('investment_term_months'),
+        featured_image_url=data.get('featured_image_url'),
+        gallery_images=data.get('gallery_images'),
+        content_blocks=data.get('content_blocks'),
+        extra_fields=data.get('extra_fields'),
+        payment_link=data.get('payment_link'),
+        documents_requested=data.get('documents_requested'),
+        status=PropertyStatus.DRAFT,
+        created_by=session['user_id']
+    )
+    
+    db.session.add(property)
+    db.session.commit()
+    
+    return jsonify({'success': True, 'property_id': str(property.id), 'slug': property.slug})
+
+
+@app.route('/api/properties/<property_id>/publish', methods=['POST'])
+@admin_required
+def api_publish_property(property_id):
+    property = db.session.get(Property, property_id)
+    if not property:
+        return jsonify({'error': 'Property not found'}), 404
+    
+    property.status = PropertyStatus.PUBLISHED
+    property.published_at = datetime.utcnow()
+    
+    if not property.spv:
+        spv = SPV(
+            property=property,
+            name=f"SPV - {property.title}",
+            status=SPVStatus.PENDING,
+            total_shares=property.total_tickets or int(property.funding_target / property.ticket_price),
+            share_price=property.ticket_price
+        )
+        db.session.add(spv)
+    
+    db.session.commit()
+    
+    return jsonify({'success': True, 'status': property.status.value})
+
+
+@app.route('/api/properties/<property_id>/start-funding', methods=['POST'])
+@admin_required
+def api_start_funding(property_id):
+    property = db.session.get(Property, property_id)
+    if not property:
+        return jsonify({'error': 'Property not found'}), 404
+    
+    property.status = PropertyStatus.FUNDING
+    property.funding_start_date = date.today()
+    db.session.commit()
+    
+    return jsonify({'success': True, 'status': property.status.value})
+
+
+@app.route('/api/contract-templates', methods=['POST'])
+@admin_required
+def api_create_contract_template():
+    data = request.get_json()
+    
+    template = ContractTemplate(
+        name=data['name'],
+        description=data.get('description'),
+        property_id=data.get('property_id'),
+        template_content=data.get('template_content'),
+        template_file_url=data.get('template_file_url'),
+        fillable_fields=data.get('fillable_fields'),
+        autofill_rules=data.get('autofill_rules'),
+        is_active=data.get('is_active', True),
+        is_default=data.get('is_default', False),
+        created_by=session['user_id']
+    )
+    
+    db.session.add(template)
+    db.session.commit()
+    
+    return jsonify({'success': True, 'template_id': str(template.id)})
+
+
+@app.route('/api/investments/<investment_id>/confirm-payment', methods=['POST'])
+@admin_required
+def api_confirm_payment(investment_id):
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        return jsonify({'error': 'Investment not found'}), 404
+    
+    data = request.get_json()
+    
+    payment = Payment(
+        investment=investment,
+        amount=investment.amount,
+        status=PaymentStatus.COMPLETED,
+        payment_method=data.get('payment_method', 'bank_transfer'),
+        processed_at=datetime.utcnow()
+    )
+    db.session.add(payment)
+    
+    investment.status = InvestmentStatus.COMPLETED
+    
+    property = investment.property
+    property.current_funding = (property.current_funding or Decimal('0')) + investment.amount
+    property.tickets_sold = (property.tickets_sold or 0) + investment.tickets_purchased
+    
+    if property.current_funding >= property.funding_target:
+        property.status = PropertyStatus.FUNDED
+        if property.spv:
+            property.spv.status = SPVStatus.ACTIVE
+        process_spv_share_issuance(property.id)
+    
+    investor = investment.investor
+    wallet = investor.wallet
+    if wallet:
+        wallet.total_invested = (wallet.total_invested or Decimal('0')) + investment.amount
+    
+    create_journal_entry(
+        description=f"Investment received - {investment.reference_number}",
+        lines=[
+            {'account_code': '1100', 'amount': investment.amount, 'is_debit': True},
+            {'account_code': '2100', 'amount': investment.net_amount, 'is_debit': False},
+            {'account_code': '4100', 'amount': investment.platform_fee, 'is_debit': False},
+        ],
+        reference_type='investment',
+        reference_id=investment.id
+    )
+    
+    db.session.commit()
+    
+    return jsonify({'success': True, 'status': investment.status.value})
+
+
+@app.route('/api/investments/<investment_id>/refund', methods=['POST'])
+@admin_required
+def api_refund_investment(investment_id):
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        return jsonify({'error': 'Investment not found'}), 404
+    
+    data = request.get_json()
+    
+    refund = Refund(
+        investment=investment,
+        amount=investment.amount,
+        reason=data.get('reason'),
+        refund_type=data.get('refund_type', 'full'),
+        status='completed',
+        processed_at=datetime.utcnow(),
+        processed_by=session['user_id']
+    )
+    db.session.add(refund)
+    
+    investment.status = InvestmentStatus.REFUNDED
+    
+    property = investment.property
+    if property.current_funding:
+        property.current_funding = max(Decimal('0'), property.current_funding - investment.amount)
+    if property.tickets_sold:
+        property.tickets_sold = max(0, property.tickets_sold - investment.tickets_purchased)
+    
+    create_journal_entry(
+        description=f"Investment refund - {investment.reference_number}",
+        lines=[
+            {'account_code': '2100', 'amount': investment.net_amount, 'is_debit': True},
+            {'account_code': '4100', 'amount': investment.platform_fee, 'is_debit': True},
+            {'account_code': '1100', 'amount': investment.amount, 'is_debit': False},
+        ],
+        reference_type='refund',
+        reference_id=refund.id
+    )
+    
+    db.session.commit()
+    
+    return jsonify({'success': True, 'refund_id': str(refund.id)})
+
+
+@app.route('/api/spv/<spv_id>/issue-shares', methods=['POST'])
+@admin_required
+def api_issue_shares(spv_id):
+    spv = db.session.get(SPV, spv_id)
+    if not spv:
+        return jsonify({'error': 'SPV not found'}), 404
+    
+    investments = Investment.query.filter_by(
+        property_id=spv.property_id,
+        status=InvestmentStatus.COMPLETED
+    ).all()
+    
+    total_investment = sum(i.amount for i in investments)
+    
+    for investment in investments:
+        existing = Shareholder.query.filter_by(
+            spv_id=spv.id,
+            investment_id=investment.id
+        ).first()
+        
+        if existing:
+            continue
+        
+        share_percentage = (investment.amount / total_investment) * 100 if total_investment > 0 else 0
+        
+        shareholder = Shareholder(
+            spv=spv,
+            investor_id=investment.investor_id,
+            investment=investment,
+            shares_owned=investment.tickets_purchased,
+            share_percentage=share_percentage,
+            certificate_number=f"CERT-{str(spv.id)[:8].upper()}-{secrets.token_hex(4).upper()}",
+            issue_date=date.today()
+        )
+        db.session.add(shareholder)
+        
+        cert = Document(
+            user_id=investment.investor_id,
+            property_id=spv.property_id,
+            name=f"Share Certificate - {shareholder.certificate_number}",
+            document_type=DocumentType.SHARE_CERTIFICATE,
+            file_url=f"/documents/certificates/{shareholder.id}.pdf"
+        )
+        db.session.add(cert)
+        shareholder.share_certificate_url = cert.file_url
+    
+    spv.status = SPVStatus.ACTIVE
+    db.session.commit()
+    
+    return jsonify({'success': True, 'shareholders_count': len(investments)})
+
+
+@app.route('/api/distributions', methods=['POST'])
+@admin_required
+def api_create_distribution():
+    data = request.get_json()
+    
+    spv = db.session.get(SPV, data['spv_id'])
+    if not spv:
+        return jsonify({'error': 'SPV not found'}), 404
+    
+    total_amount = Decimal(str(data['total_amount']))
+    platform_fee = total_amount * Decimal('0.10')
+    net_amount = total_amount - platform_fee
+    
+    distribution = Distribution(
+        spv=spv,
+        distribution_type=DistributionType(data.get('distribution_type', 'rental')),
+        total_amount=total_amount,
+        platform_fee=platform_fee,
+        net_amount=net_amount,
+        distribution_date=datetime.strptime(data.get('distribution_date'), '%Y-%m-%d').date() if data.get('distribution_date') else date.today(),
+        description=data.get('description'),
+        status='pending'
+    )
+    db.session.add(distribution)
+    db.session.flush()
+    
+    shareholders = Shareholder.query.filter_by(spv_id=spv.id, is_active=True).all()
+    
+    for shareholder in shareholders:
+        payout_amount = net_amount * (shareholder.share_percentage / Decimal('100'))
+        
+        payout = DistributionPayout(
+            distribution=distribution,
+            shareholder=shareholder,
+            amount=payout_amount,
+            status='pending'
+        )
+        db.session.add(payout)
+    
+    db.session.commit()
+    
+    return jsonify({'success': True, 'distribution_id': str(distribution.id)})
+
+
+@app.route('/api/distributions/<distribution_id>/process', methods=['POST'])
+@admin_required
+def api_process_distribution(distribution_id):
+    distribution = db.session.get(Distribution, distribution_id)
+    if not distribution:
+        return jsonify({'error': 'Distribution not found'}), 404
+    
+    payouts = DistributionPayout.query.filter_by(distribution_id=distribution.id).all()
+    
+    for payout in payouts:
+        shareholder = payout.shareholder
+        investor = shareholder.investor
+        wallet = investor.wallet
+        
+        if wallet:
+            balance_before = wallet.balance
+            wallet.balance = (wallet.balance or Decimal('0')) + payout.amount
+            wallet.total_returns = (wallet.total_returns or Decimal('0')) + payout.amount
+            
+            transaction = WalletTransaction(
+                wallet=wallet,
+                transaction_type='distribution',
+                amount=payout.amount,
+                balance_before=balance_before,
+                balance_after=wallet.balance,
+                reference_type='distribution_payout',
+                reference_id=payout.id,
+                description=f"Distribution from {distribution.spv.name}"
+            )
+            db.session.add(transaction)
+            payout.wallet_transaction = transaction
+        
+        payout.status = 'completed'
+        payout.processed_at = datetime.utcnow()
+    
+    distribution.status = 'completed'
+    distribution.processed_at = datetime.utcnow()
+    
+    create_journal_entry(
+        description=f"Distribution processed - {distribution.spv.name}",
+        lines=[
+            {'account_code': '1100', 'amount': distribution.total_amount, 'is_debit': True},
+            {'account_code': '2100', 'amount': distribution.net_amount, 'is_debit': False},
+            {'account_code': '4200', 'amount': distribution.platform_fee, 'is_debit': False},
+        ],
+        reference_type='distribution',
+        reference_id=distribution.id
+    )
+    
+    db.session.commit()
+    
+    return jsonify({'success': True, 'payouts_processed': len(payouts)})
+
+
+@app.route('/api/ledger/export', methods=['POST'])
+@admin_required
+def api_export_ledger():
+    data = request.get_json()
+    
+    date_from = datetime.strptime(data['date_from'], '%Y-%m-%d').date()
+    date_to = datetime.strptime(data['date_to'], '%Y-%m-%d').date()
+    
+    entries = JournalEntry.query.filter(
+        JournalEntry.date >= date_from,
+        JournalEntry.date <= date_to
+    ).order_by(JournalEntry.date).all()
+    
+    export_data = []
+    for entry in entries:
+        for line in entry.lines:
+            export_data.append({
+                'date': entry.date.isoformat(),
+                'description': entry.description,
+                'account_code': line.account_code,
+                'debit': float(line.amount) if line.is_debit else 0,
+                'credit': float(line.amount) if not line.is_debit else 0,
+            })
+    
+    ledger_export = LedgerExport(
+        export_type='journal_entries',
+        date_from=date_from,
+        date_to=date_to,
+        status='completed',
+        records_count=len(export_data),
+        created_by=session['user_id'],
+        completed_at=datetime.utcnow()
+    )
+    db.session.add(ledger_export)
+    db.session.commit()
+    
+    return jsonify({
+        'success': True,
+        'export_id': str(ledger_export.id),
+        'records_count': len(export_data),
+        'data': export_data
+    })
+
+
+@app.route('/api/metrics')
+@admin_required
+def api_get_metrics():
+    total_funding = db.session.query(func.sum(Property.current_funding)).scalar() or 0
+    total_target = db.session.query(func.sum(Property.funding_target)).scalar() or 1
+    
+    total_revenue = db.session.query(
+        func.sum(JournalLine.amount)
+    ).filter(
+        JournalLine.account_code.in_(['4100', '4110', '4200', '4300']),
+        JournalLine.is_debit == False
+    ).scalar() or 0
+    
+    total_investors = db.session.query(func.count(User.id)).filter(
+        User.role == UserRole.INVESTOR
+    ).scalar()
+    
+    active_spvs = db.session.query(func.count(SPV.id)).filter(
+        SPV.status == SPVStatus.ACTIVE
+    ).scalar()
+    
+    return jsonify({
+        'total_funding': float(total_funding),
+        'total_target': float(total_target),
+        'funding_percentage': float(total_funding / total_target * 100) if total_target > 0 else 0,
+        'total_revenue': float(total_revenue),
+        'total_investors': total_investors,
+        'active_spvs': active_spvs
+    })
+
+
+@app.route('/api/kyc/<kyc_id>/approve', methods=['POST'])
+@admin_required
+def api_approve_kyc(kyc_id):
+    kyc = db.session.get(KYC, kyc_id)
+    if not kyc:
+        return jsonify({'error': 'KYC not found'}), 404
+    
+    kyc.status = KYCStatus.APPROVED
+    kyc.reviewed_at = datetime.utcnow()
+    kyc.reviewed_by = session['user_id']
+    
+    notification = Notification(
+        user_id=kyc.user_id,
+        title='KYC Approved',
+        message='Your KYC verification has been approved. You can now invest in properties.',
+        notification_type='kyc_status'
+    )
+    db.session.add(notification)
+    
+    db.session.commit()
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/kyc/<kyc_id>/reject', methods=['POST'])
+@admin_required
+def api_reject_kyc(kyc_id):
+    kyc = db.session.get(KYC, kyc_id)
+    if not kyc:
+        return jsonify({'error': 'KYC not found'}), 404
+    
+    data = request.get_json()
+    
+    kyc.status = KYCStatus.REJECTED
+    kyc.reviewed_at = datetime.utcnow()
+    kyc.reviewed_by = session['user_id']
+    kyc.rejection_reason = data.get('reason')
+    
+    notification = Notification(
+        user_id=kyc.user_id,
+        title='KYC Rejected',
+        message=f'Your KYC verification has been rejected. Reason: {kyc.rejection_reason}',
+        notification_type='kyc_status'
+    )
+    db.session.add(notification)
+    
+    db.session.commit()
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/stripe/create-checkout', methods=['POST'])
+@login_required
+def create_stripe_checkout():
+    data = request.get_json()
+    investment_id = data.get('investment_id')
+    
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        return jsonify({'error': 'Investment not found'}), 404
+    
+    user = get_current_user()
+    if str(investment.investor_id) != str(user.id):
+        return jsonify({'error': 'Unauthorized'}), 403
+    
+    try:
+        import stripe
+        stripe.api_key = os.environ.get('STRIPE_SECRET_KEY')
+        
+        if not stripe.api_key:
+            return jsonify({'error': 'Stripe not configured'}), 500
+        
+        domain = os.environ.get('REPLIT_DEV_DOMAIN', 'localhost:5000')
+        protocol = 'https' if 'replit' in domain else 'http'
+        
+        checkout_session = stripe.checkout.Session.create(
+            payment_method_types=['card'],
+            line_items=[{
+                'price_data': {
+                    'currency': 'usd',
+                    'unit_amount': int(investment.amount * 100),
+                    'product_data': {
+                        'name': f'Investment in {investment.property.title}',
+                        'description': f'{investment.tickets_purchased} ticket(s) - Ref: {investment.reference_number}',
+                    },
+                },
+                'quantity': 1,
+            }],
+            mode='payment',
+            success_url=f'{protocol}://{domain}/payment/success/{investment.id}',
+            cancel_url=f'{protocol}://{domain}/payment/{investment.id}',
+            metadata={
+                'investment_id': str(investment.id),
+            },
+        )
+        
+        payment = Payment(
+            investment=investment,
+            stripe_checkout_session_id=checkout_session.id,
+            amount=investment.amount,
+            status=PaymentStatus.PENDING,
+            payment_method='stripe'
+        )
+        db.session.add(payment)
+        db.session.commit()
+        
+        return jsonify({'checkout_url': checkout_session.url})
+    
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/payment/success/<investment_id>')
+@login_required
+def payment_success(investment_id):
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        flash('Investment not found.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    return render_template('payment_success.html', investment=investment)
+
+
+@app.route('/api/stripe/webhook', methods=['POST'])
+def stripe_webhook():
+    payload = request.data
+    sig_header = request.headers.get('Stripe-Signature')
+    
+    try:
+        import stripe
+        stripe.api_key = os.environ.get('STRIPE_SECRET_KEY')
+        webhook_secret = os.environ.get('STRIPE_WEBHOOK_SECRET')
+        
+        if webhook_secret:
+            event = stripe.Webhook.construct_event(
+                payload, sig_header, webhook_secret
+            )
+        else:
+            event = json.loads(payload)
+        
+        if event['type'] == 'checkout.session.completed':
+            session_data = event['data']['object']
+            investment_id = session_data.get('metadata', {}).get('investment_id')
+            
+            if investment_id:
+                investment = db.session.get(Investment, investment_id)
+                if investment:
+                    payment = Payment.query.filter_by(
+                        stripe_checkout_session_id=session_data['id']
+                    ).first()
+                    
+                    if payment:
+                        payment.status = PaymentStatus.COMPLETED
+                        payment.stripe_payment_intent_id = session_data.get('payment_intent')
+                        payment.processed_at = datetime.utcnow()
+                    
+                    investment.status = InvestmentStatus.COMPLETED
+                    
+                    property = investment.property
+                    property.current_funding = (property.current_funding or Decimal('0')) + investment.amount
+                    property.tickets_sold = (property.tickets_sold or 0) + investment.tickets_purchased
+                    
+                    if property.current_funding >= property.funding_target:
+                        property.status = PropertyStatus.FUNDED
+                        if property.spv:
+                            property.spv.status = SPVStatus.ACTIVE
+                    
+                    create_journal_entry(
+                        description=f"Investment received - {investment.reference_number}",
+                        lines=[
+                            {'account_code': '1100', 'amount': investment.amount, 'is_debit': True},
+                            {'account_code': '2100', 'amount': investment.net_amount, 'is_debit': False},
+                            {'account_code': '4100', 'amount': investment.platform_fee, 'is_debit': False},
+                        ],
+                        reference_type='investment',
+                        reference_id=investment.id
+                    )
+                    
+                    db.session.commit()
+        
+        elif event['type'] == 'payment_intent.payment_failed':
+            payment_intent = event['data']['object']
+            investment_id = payment_intent.get('metadata', {}).get('investment_id')
+            
+            if investment_id:
+                investment = db.session.get(Investment, investment_id)
+                if investment:
+                    payment = Payment.query.filter_by(
+                        stripe_payment_intent_id=payment_intent['id']
+                    ).first()
+                    
+                    if payment:
+                        payment.status = PaymentStatus.FAILED
+                        payment.failure_reason = payment_intent.get('last_payment_error', {}).get('message')
+                    
+                    db.session.commit()
+        
+        return jsonify({'received': True})
+    
+    except Exception as e:
+        return jsonify({'error': str(e)}), 400
+
+
+def create_journal_entry(description, lines, reference_type=None, reference_id=None):
+    entry = JournalEntry(
+        date=date.today(),
+        description=description,
+        reference_type=reference_type,
+        reference_id=reference_id
+    )
+    db.session.add(entry)
+    db.session.flush()
+    
+    for line_data in lines:
+        line = JournalLine(
+            journal_entry=entry,
+            account_code=line_data['account_code'],
+            amount=Decimal(str(line_data['amount'])),
+            is_debit=line_data['is_debit']
+        )
+        db.session.add(line)
+    
+    return entry
+
+
+def process_spv_share_issuance(property_id):
+    property = db.session.get(Property, property_id)
+    if not property or not property.spv:
+        return
+    
+    spv = property.spv
+    investments = Investment.query.filter_by(
+        property_id=property_id,
+        status=InvestmentStatus.COMPLETED
+    ).all()
+    
+    total_investment = sum(i.amount for i in investments)
+    
+    for investment in investments:
+        existing = Shareholder.query.filter_by(
+            spv_id=spv.id,
+            investment_id=investment.id
+        ).first()
+        
+        if existing:
+            continue
+        
+        share_percentage = (investment.amount / total_investment) * 100 if total_investment > 0 else 0
+        
+        shareholder = Shareholder(
+            spv=spv,
+            investor_id=investment.investor_id,
+            investment=investment,
+            shares_owned=investment.tickets_purchased,
+            share_percentage=share_percentage,
+            certificate_number=f"CERT-{str(spv.id)[:8].upper()}-{secrets.token_hex(4).upper()}",
+            issue_date=date.today()
+        )
+        db.session.add(shareholder)
+
+
+def init_chart_of_accounts():
+    accounts = [
+        {'account_code': '1100', 'account_name': 'Cash/Bank - Operating', 'account_type': 'Asset'},
+        {'account_code': '1110', 'account_name': 'Admin Fee Receivable - Developer', 'account_type': 'Asset'},
+        {'account_code': '1120', 'account_name': 'Admin Fee Receivable - Investor', 'account_type': 'Asset'},
+        {'account_code': '2100', 'account_name': 'Investor Funds Payable', 'account_type': 'Liability'},
+        {'account_code': '2150', 'account_name': 'Sales Distribution Payable', 'account_type': 'Liability'},
+        {'account_code': '3100', 'account_name': 'Share Capital', 'account_type': 'Equity'},
+        {'account_code': '4100', 'account_name': 'Platform Fee Revenue', 'account_type': 'Revenue'},
+        {'account_code': '4110', 'account_name': 'Admin Fee Revenue - Investor', 'account_type': 'Revenue'},
+        {'account_code': '4200', 'account_name': 'Distribution Fee Revenue', 'account_type': 'Revenue'},
+        {'account_code': '4300', 'account_name': 'Sales Commission Revenue', 'account_type': 'Revenue'},
+    ]
+    
+    for acc in accounts:
+        existing = Account.query.filter_by(account_code=acc['account_code']).first()
+        if not existing:
+            account = Account(**acc)
+            db.session.add(account)
+    
+    db.session.commit()
+
+
+def init_fee_config():
+    fees = [
+        {'fee_type': 'platform_fee', 'rate': Decimal('0.02'), 'is_percentage': True, 'effective_date': date.today(), 'description': 'Platform fee on investments'},
+        {'fee_type': 'distribution_fee', 'rate': Decimal('0.10'), 'is_percentage': True, 'effective_date': date.today(), 'description': 'Fee on distributions'},
+        {'fee_type': 'sales_commission', 'rate': Decimal('0.05'), 'is_percentage': True, 'effective_date': date.today(), 'description': 'Commission on property sales'},
+    ]
+    
+    for fee in fees:
+        existing = FeesConfig.query.filter_by(fee_type=fee['fee_type']).first()
+        if not existing:
+            config = FeesConfig(**fee)
+            db.session.add(config)
+    
+    db.session.commit()
+
+
+def create_default_admin():
+    admin_email = os.environ.get('ADMIN_EMAIL', 'admin@pact.com')
+    admin_password = os.environ.get('ADMIN_PASSWORD', 'admin123456')
+    
+    existing = User.query.filter_by(email=admin_email).first()
+    if not existing:
+        admin_user = User(
+            email=admin_email,
+            password_hash=generate_password_hash(admin_password),
+            first_name='Admin',
+            last_name='User',
+            role=UserRole.SUPER_ADMIN,
+            is_active=True,
+            email_verified=True
+        )
+        db.session.add(admin_user)
+        
+        wallet = Wallet(user=admin_user)
+        db.session.add(wallet)
+        
+        kyc = KYC(user=admin_user, status=KYCStatus.APPROVED)
+        db.session.add(kyc)
+        
+        db.session.commit()
+        print(f"Default admin created: {admin_email}")
+
+
+with app.app_context():
+    db.create_all()
+    init_chart_of_accounts()
+    init_fee_config()
+    create_default_admin()
+
+
+if __name__ == '__main__':
+    app.run(host='0.0.0.0', port=5000, debug=True)
