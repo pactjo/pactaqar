@@ -61,9 +61,12 @@ PACT is a full-stack property investment platform that enables fractional real e
 │   ├── portfolio.html   # Shareholdings and distributions
 │   ├── wallet.html      # Wallet balance and transactions
 │   ├── documents.html   # Document management
+│   ├── public_page.html # Published custom pages
 │   └── admin/
-│       └── index.html   # Admin dashboard
+│       ├── index.html   # Admin dashboard
+│       └── page_editor.html # GrapesJS drag-and-drop page editor
 ├── static/              # CSS, JS, images
+│   └── uploads/         # Uploaded assets for page builder
 └── attached_assets/     # Specification documents
 ```
 
@@ -88,6 +91,16 @@ PACT is a full-stack property investment platform that enables fractional real e
 6. Issue SPV shares
 7. Process distributions
 8. Export ledger
+9. Build and edit website pages with drag-and-drop editor
+
+### Website Builder (Admin)
+1. Access Admin Panel > Website Builder > Pages
+2. Create new pages from templates (About, Contact, FAQ, Gallery, Landing)
+3. Use GrapesJS visual editor for drag-and-drop page building
+4. Add sections, layouts, text, images, forms
+5. Upload assets for use in pages
+6. Preview and publish pages
+7. View form submissions from public pages
 
 ## API Endpoints
 
@@ -120,6 +133,16 @@ PACT is a full-stack property investment platform that enables fractional real e
 - `POST /api/storage/upload-url` - Get presigned upload URL
 - `POST /api/storage/download-url` - Get presigned download URL
 - `GET /api/documents/{doc_id}` - Download document
+
+### Website Builder
+- `POST /api/pages` - Create new page
+- `GET /api/pages/{id}/load` - Load page data for editor
+- `POST /api/pages/{id}/save` - Save page from editor
+- `POST /api/pages/{id}/publish` - Publish page
+- `POST /api/pages/{id}/unpublish` - Unpublish page
+- `POST /api/upload-asset` - Upload image/file for pages
+- `POST /api/form-submit/{page_id}` - Handle form submissions
+- `GET /page/{slug}` - View published page
 
 ### Accounting
 - `POST /api/ledger/export` - Export ledger
