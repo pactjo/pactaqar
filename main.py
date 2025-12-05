@@ -10,8 +10,11 @@ from functools import wraps
 from flask import Flask, request, jsonify, render_template, redirect, url_for, flash, session, abort
 from flask_admin import Admin, AdminIndexView, expose
 from flask_admin.contrib.sqla import ModelView
+from flask_admin.actions import action
+from flask_admin.form import SecureForm
 from werkzeug.security import generate_password_hash, check_password_hash
 from sqlalchemy import func, or_
+from markupsafe import Markup
 
 from models import (
     db, User, UserRole, KYC, KYCStatus, Property, PropertyStatus,
@@ -131,34 +134,311 @@ class UserAdminView(SecureModelView):
     column_searchable_list = ['email', 'first_name', 'last_name']
     column_filters = ['role', 'is_active', 'created_at']
     form_excluded_columns = ['password_hash', 'investments', 'wallet', 'documents']
+    
+    @action('activate', 'Activate Users', 'Are you sure you want to activate selected users?')
+    def action_activate(self, ids):
+        try:
+            count = User.query.filter(User.id.in_(ids)).update({'is_active': True}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} users activated.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('deactivate', 'Deactivate Users', 'Are you sure you want to deactivate selected users?')
+    def action_deactivate(self, ids):
+        try:
+            count = User.query.filter(User.id.in_(ids)).update({'is_active': False}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} users deactivated.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
 
 
 class PropertyAdminView(SecureModelView):
-    column_list = ['title', 'property_type', 'funding_target', 'current_funding', 'ticket_price', 'status', 'created_at']
+    column_list = ['title', 'property_type', 'funding_target', 'current_funding', 'ticket_price', 'status', 'funding_progress', 'created_at']
     column_searchable_list = ['title', 'city', 'country']
     column_filters = ['status', 'property_type', 'created_at']
     form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates']
+    
+    def _format_funding_progress(view, context, model, name):
+        if model.funding_target and model.funding_target > 0:
+            progress = (float(model.current_funding or 0) / float(model.funding_target)) * 100
+            color = 'success' if progress >= 100 else 'primary' if progress >= 50 else 'warning'
+            return Markup(f'<div class="progress" style="width:100px;height:20px;"><div class="progress-bar bg-{color}" style="width:{min(progress, 100):.1f}%">{progress:.1f}%</div></div>')
+        return "N/A"
+    
+    column_formatters = {'funding_progress': _format_funding_progress}
+    
+    @action('publish', 'Publish Properties', 'Are you sure you want to publish selected properties?')
+    def action_publish(self, ids):
+        try:
+            count = 0
+            for prop in Property.query.filter(Property.id.in_(ids), Property.status == PropertyStatus.DRAFT).all():
+                prop.status = PropertyStatus.PUBLISHED
+                if not prop.slug:
+                    prop.slug = generate_slug(prop.title)
+                count += 1
+            db.session.commit()
+            flash(f'{count} properties published.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('start_funding', 'Start Funding', 'Are you sure you want to start funding for selected properties?')
+    def action_start_funding(self, ids):
+        try:
+            count = 0
+            for prop in Property.query.filter(Property.id.in_(ids), Property.status == PropertyStatus.PUBLISHED).all():
+                prop.status = PropertyStatus.FUNDING
+                prop.funding_start_date = date.today()
+                if prop.funding_duration_days:
+                    prop.funding_end_date = date.today() + timedelta(days=prop.funding_duration_days)
+                if not prop.spv:
+                    spv = SPV(
+                        name=f"SPV-{prop.title[:20]}",
+                        property=prop,
+                        registration_number=f"SPV-{secrets.token_hex(6).upper()}",
+                        total_shares=prop.total_tickets or 100,
+                        share_price=prop.ticket_price or Decimal('1000')
+                    )
+                    db.session.add(spv)
+                count += 1
+            db.session.commit()
+            flash(f'{count} properties funding started with SPVs created.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('close_funding', 'Close Funding', 'Are you sure you want to close funding for selected properties?')
+    def action_close_funding(self, ids):
+        try:
+            count = 0
+            for prop in Property.query.filter(Property.id.in_(ids), Property.status == PropertyStatus.FUNDING).all():
+                if prop.current_funding >= prop.funding_target:
+                    prop.status = PropertyStatus.FUNDED
+                else:
+                    prop.status = PropertyStatus.CLOSED
+                count += 1
+            db.session.commit()
+            flash(f'{count} properties closed.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
 
 
 class InvestmentAdminView(SecureModelView):
     column_list = ['reference_number', 'investor', 'property', 'amount', 'tickets_purchased', 'status', 'created_at']
     column_searchable_list = ['reference_number']
     column_filters = ['status', 'created_at']
+    
+    @action('confirm_payment', 'Confirm Payment', 'Confirm payment for selected investments?')
+    def action_confirm_payment(self, ids):
+        try:
+            count = 0
+            for inv in Investment.query.filter(Investment.id.in_(ids), Investment.status.in_([InvestmentStatus.PAYMENT_PENDING, InvestmentStatus.CONTRACT_SIGNED])).all():
+                inv.status = InvestmentStatus.COMPLETED
+                prop = inv.property
+                prop.current_funding = (prop.current_funding or 0) + inv.amount
+                prop.tickets_sold = (prop.tickets_sold or 0) + inv.tickets_purchased
+                
+                payment = Payment.query.filter_by(investment_id=inv.id).first()
+                if payment:
+                    payment.status = PaymentStatus.COMPLETED
+                    payment.processed_at = datetime.utcnow()
+                
+                if inv.investor.wallet:
+                    transaction = WalletTransaction(
+                        wallet=inv.investor.wallet,
+                        transaction_type='investment',
+                        amount=-inv.amount,
+                        description=f"Investment in {prop.title}",
+                        reference_id=str(inv.id)
+                    )
+                    db.session.add(transaction)
+                
+                if prop.spv and prop.spv.status == SPVStatus.ACTIVE:
+                    existing_sh = Shareholder.query.filter_by(spv_id=prop.spv.id, investment_id=inv.id).first()
+                    if not existing_sh:
+                        total_investment = db.session.query(func.sum(Investment.amount)).filter(
+                            Investment.property_id == prop.id,
+                            Investment.status == InvestmentStatus.COMPLETED
+                        ).scalar() or inv.amount
+                        shareholder = Shareholder(
+                            spv=prop.spv,
+                            investor_id=inv.investor_id,
+                            investment=inv,
+                            shares_owned=inv.tickets_purchased,
+                            share_percentage=(float(inv.amount) / float(total_investment)) * 100,
+                            certificate_number=f"CERT-{str(prop.spv.id)[:8].upper()}-{secrets.token_hex(4).upper()}",
+                            issue_date=date.today()
+                        )
+                        db.session.add(shareholder)
+                count += 1
+            db.session.commit()
+            flash(f'{count} investments confirmed.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('cancel', 'Cancel Investments', 'Cancel selected investments?')
+    def action_cancel(self, ids):
+        try:
+            count = Investment.query.filter(Investment.id.in_(ids), Investment.status == InvestmentStatus.PENDING).update({'status': InvestmentStatus.CANCELLED}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} investments cancelled.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
 
 
 class PaymentAdminView(SecureModelView):
     column_list = ['investment', 'amount', 'status', 'payment_method', 'created_at', 'processed_at']
     column_filters = ['status', 'payment_method', 'created_at']
+    
+    @action('mark_completed', 'Mark Completed', 'Mark selected payments as completed?')
+    def action_mark_completed(self, ids):
+        try:
+            count = 0
+            for payment in Payment.query.filter(Payment.id.in_(ids), Payment.status == PaymentStatus.PENDING).all():
+                payment.status = PaymentStatus.COMPLETED
+                payment.processed_at = datetime.utcnow()
+                count += 1
+            db.session.commit()
+            flash(f'{count} payments marked as completed.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('mark_failed', 'Mark Failed', 'Mark selected payments as failed?')
+    def action_mark_failed(self, ids):
+        try:
+            count = Payment.query.filter(Payment.id.in_(ids), Payment.status == PaymentStatus.PENDING).update({'status': PaymentStatus.FAILED}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} payments marked as failed.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
 
 
 class KYCAdminView(SecureModelView):
     column_list = ['user', 'status', 'nationality', 'accredited_investor', 'submitted_at', 'reviewed_at']
     column_filters = ['status', 'accredited_investor', 'submitted_at']
+    
+    @action('approve', 'Approve KYC', 'Approve KYC for selected users?')
+    def action_approve(self, ids):
+        try:
+            user = get_current_user()
+            count = 0
+            for kyc in KYC.query.filter(KYC.id.in_(ids), KYC.status.in_([KYCStatus.SUBMITTED, KYCStatus.UNDER_REVIEW])).all():
+                kyc.status = KYCStatus.APPROVED
+                kyc.reviewed_at = datetime.utcnow()
+                kyc.reviewed_by = str(user.id) if user else None
+                count += 1
+            db.session.commit()
+            flash(f'{count} KYC applications approved.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('reject', 'Reject KYC', 'Reject KYC for selected users?')
+    def action_reject(self, ids):
+        try:
+            user = get_current_user()
+            count = 0
+            for kyc in KYC.query.filter(KYC.id.in_(ids), KYC.status.in_([KYCStatus.SUBMITTED, KYCStatus.UNDER_REVIEW])).all():
+                kyc.status = KYCStatus.REJECTED
+                kyc.reviewed_at = datetime.utcnow()
+                kyc.reviewed_by = str(user.id) if user else None
+                count += 1
+            db.session.commit()
+            flash(f'{count} KYC applications rejected.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('mark_under_review', 'Mark Under Review', 'Mark selected as under review?')
+    def action_mark_under_review(self, ids):
+        try:
+            count = KYC.query.filter(KYC.id.in_(ids), KYC.status == KYCStatus.SUBMITTED).update({'status': KYCStatus.UNDER_REVIEW}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} KYC applications marked as under review.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
 
 
 class SPVAdminView(SecureModelView):
     column_list = ['name', 'property', 'status', 'total_shares', 'share_price', 'created_at']
     column_filters = ['status', 'created_at']
+    
+    @action('activate', 'Activate SPVs', 'Activate selected SPVs?')
+    def action_activate(self, ids):
+        try:
+            count = SPV.query.filter(SPV.id.in_(ids), SPV.status == SPVStatus.PENDING).update({'status': SPVStatus.ACTIVE}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} SPVs activated.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('issue_shares', 'Issue Shares', 'Issue shares for completed investments in selected SPVs?')
+    def action_issue_shares(self, ids):
+        try:
+            count = 0
+            for spv in SPV.query.filter(SPV.id.in_(ids)).all():
+                process_spv_share_issuance(spv.property_id)
+                count += 1
+            db.session.commit()
+            flash(f'Shares issued for {count} SPVs.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+
+
+class DistributionAdminView(SecureModelView):
+    column_list = ['spv', 'distribution_type', 'total_amount', 'net_amount', 'distribution_date', 'status', 'processed_at']
+    column_filters = ['distribution_type', 'distribution_date', 'status']
+    
+    @action('process', 'Process Distributions', 'Process payouts for selected distributions?')
+    def action_process(self, ids):
+        try:
+            count = 0
+            for dist in Distribution.query.filter(Distribution.id.in_(ids), Distribution.processed_at.is_(None)).all():
+                shareholders = Shareholder.query.filter_by(spv_id=dist.spv_id).all()
+                total_shares = sum(sh.shares_owned for sh in shareholders) or 1
+                amount_per_share = Decimal(str(dist.net_amount or dist.total_amount)) / Decimal(str(total_shares))
+                
+                for sh in shareholders:
+                    payout_amount = amount_per_share * sh.shares_owned
+                    payout = DistributionPayout(
+                        distribution=dist,
+                        shareholder=sh,
+                        amount=payout_amount,
+                        status='completed'
+                    )
+                    db.session.add(payout)
+                    
+                    if sh.investor and sh.investor.wallet:
+                        transaction = WalletTransaction(
+                            wallet=sh.investor.wallet,
+                            transaction_type='distribution',
+                            amount=payout_amount,
+                            description=f"Distribution from {dist.spv.name}",
+                            reference_id=str(dist.id)
+                        )
+                        db.session.add(transaction)
+                        sh.investor.wallet.balance = (sh.investor.wallet.balance or 0) + payout_amount
+                
+                dist.status = 'completed'
+                dist.processed_at = datetime.utcnow()
+                count += 1
+            db.session.commit()
+            flash(f'{count} distributions processed.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
 
 
 class DocumentAdminView(SecureModelView):
@@ -169,6 +449,56 @@ class DocumentAdminView(SecureModelView):
 class ContractTemplateAdminView(SecureModelView):
     column_list = ['name', 'property', 'is_active', 'is_default', 'version', 'created_at']
     column_filters = ['is_active', 'is_default', 'created_at']
+    
+    @action('set_default', 'Set as Default', 'Set selected template as default for its property?')
+    def action_set_default(self, ids):
+        try:
+            for template in ContractTemplate.query.filter(ContractTemplate.id.in_(ids)).all():
+                ContractTemplate.query.filter(
+                    ContractTemplate.property_id == template.property_id,
+                    ContractTemplate.id != template.id
+                ).update({'is_default': False}, synchronize_session=False)
+                template.is_default = True
+            db.session.commit()
+            flash('Default templates updated.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('activate', 'Activate Templates', 'Activate selected templates?')
+    def action_activate(self, ids):
+        try:
+            count = ContractTemplate.query.filter(ContractTemplate.id.in_(ids)).update({'is_active': True}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} templates activated.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+
+
+class ShareholderAdminView(SecureModelView):
+    column_list = ['investor', 'spv', 'shares_owned', 'share_percentage', 'certificate_number', 'issue_date']
+    column_filters = ['issue_date']
+
+
+class AccountAdminView(SecureModelView):
+    column_list = ['account_code', 'account_name', 'account_type', 'is_active']
+    column_filters = ['account_type', 'is_active']
+
+
+class JournalEntryAdminView(SecureModelView):
+    column_list = ['date', 'description', 'reference_type', 'posting_status', 'created_at']
+    column_filters = ['date', 'reference_type', 'posting_status']
+    
+    @action('post', 'Post Entries', 'Mark selected journal entries as posted?')
+    def action_post(self, ids):
+        try:
+            count = JournalEntry.query.filter(JournalEntry.id.in_(ids), JournalEntry.posting_status == 'COMMITTED').update({'posting_status': 'POSTED'}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} entries posted.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
 
 
 admin = Admin(app, name='PACT Admin', index_view=SecureAdminIndexView())
@@ -181,10 +511,10 @@ admin.add_view(InvestmentAdminView(Investment, db.session, name='Investments', c
 admin.add_view(PaymentAdminView(Payment, db.session, name='Payments', category='Transactions'))
 admin.add_view(SecureModelView(Refund, db.session, name='Refunds', category='Transactions'))
 admin.add_view(DocumentAdminView(Document, db.session, name='Documents', category='Documents'))
-admin.add_view(SecureModelView(Shareholder, db.session, name='Shareholders', category='SPV Management'))
-admin.add_view(SecureModelView(Distribution, db.session, name='Distributions', category='SPV Management'))
-admin.add_view(SecureModelView(Account, db.session, name='Accounts', category='Accounting'))
-admin.add_view(SecureModelView(JournalEntry, db.session, name='Journal Entries', category='Accounting'))
+admin.add_view(ShareholderAdminView(Shareholder, db.session, name='Shareholders', category='SPV Management'))
+admin.add_view(DistributionAdminView(Distribution, db.session, name='Distributions', category='SPV Management'))
+admin.add_view(AccountAdminView(Account, db.session, name='Accounts', category='Accounting'))
+admin.add_view(JournalEntryAdminView(JournalEntry, db.session, name='Journal Entries', category='Accounting'))
 admin.add_view(SecureModelView(FeesConfig, db.session, name='Fees Config', category='Settings'))
 admin.add_view(SecureModelView(LedgerExport, db.session, name='Ledger Exports', category='Accounting'))
 
