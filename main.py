@@ -858,6 +858,33 @@ def documents_page():
     return render_template('documents.html', documents=documents)
 
 
+@app.route('/portfolio')
+@login_required
+def portfolio_page():
+    user = get_current_user()
+    
+    shareholdings = Shareholder.query.filter_by(investor_id=user.id).all()
+    
+    total_shares = sum(s.shares_owned for s in shareholdings)
+    total_value = sum(s.shares_owned * (s.spv.share_price or Decimal('0')) for s in shareholdings if s.spv)
+    
+    distributions = []
+    for sh in shareholdings:
+        if sh.spv:
+            dist_payments = DistributionPayment.query.filter_by(shareholder_id=sh.id).order_by(DistributionPayment.created_at.desc()).all()
+            distributions.extend(dist_payments)
+    
+    distributions.sort(key=lambda x: x.created_at, reverse=True)
+    total_distributions = sum(d.amount for d in distributions if d.status and d.status.value == 'paid')
+    
+    return render_template('portfolio.html', 
+                          shareholdings=shareholdings,
+                          distributions=distributions[:20],
+                          total_shares=total_shares,
+                          total_value=total_value,
+                          total_distributions=total_distributions)
+
+
 @app.route('/api/properties', methods=['POST'])
 @admin_required
 def api_create_property():
