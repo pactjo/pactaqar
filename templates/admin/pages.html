@@ -2,697 +2,526 @@
 
 {% block body %}
 <div class="container-fluid py-4">
-    <div class="d-flex justify-content-between align-items-center mb-4">
-        <div>
-            <h1 class="mb-0"><i class="bi bi-files me-2"></i>Website Builder</h1>
-            <p class="text-muted mb-0">Manage your website pages, navigation, and content</p>
-        </div>
-        <div class="d-flex gap-2">
-            <button class="btn btn-outline-primary" onclick="openSiteSettings()">
-                <i class="bi bi-gear me-1"></i>Site Settings
-            </button>
-            <button class="btn btn-primary" onclick="openNewPageModal()">
-                <i class="bi bi-plus-lg me-1"></i>Add Page
-            </button>
+    <div class="row mb-4">
+        <div class="col">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+                <div>
+                    <h2 class="mb-1"><i class="bi bi-brush me-2"></i>Website Builder</h2>
+                    <p class="text-muted mb-0">Create and manage your website pages</p>
+                </div>
+                <div class="d-flex gap-2">
+                    <a href="/" target="_blank" class="btn btn-outline-secondary">
+                        <i class="bi bi-eye me-1"></i>View Site
+                    </a>
+                    <button class="btn btn-primary btn-lg" onclick="showCreateModal()">
+                        <i class="bi bi-plus-lg me-1"></i>Create Page
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
-    
-    <div class="row">
-        <div class="col-lg-3 mb-4">
-            <div class="card">
-                <div class="card-header bg-primary text-white">
-                    <h6 class="mb-0"><i class="bi bi-menu-button-wide me-2"></i>Website</h6>
+
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="input-group">
+                <span class="input-group-text"><i class="bi bi-search"></i></span>
+                <input type="text" class="form-control" id="searchInput" placeholder="Search pages..." oninput="filterPages()">
+            </div>
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" id="statusFilter" onchange="filterPages()">
+                <option value="">All Status</option>
+                <option value="published">Published</option>
+                <option value="draft">Draft</option>
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" id="typeFilter" onchange="filterPages()">
+                <option value="">All Types</option>
+                <option value="landing">Landing</option>
+                <option value="about">About</option>
+                <option value="contact">Contact</option>
+                <option value="faq">FAQ</option>
+                <option value="gallery">Gallery</option>
+                <option value="blank">Blank</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header py-3">
+            <h5 class="mb-0"><i class="bi bi-house-door me-2"></i>Homepage</h5>
+        </div>
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h6 class="mb-1">Main Homepage</h6>
+                    <p class="text-muted mb-0 small">Your main landing page at <code>/</code></p>
                 </div>
-                <div class="list-group list-group-flush">
-                    <a href="#" class="list-group-item list-group-item-action active" data-section="pages">
-                        <i class="bi bi-file-earmark me-2"></i>Pages
+                <div class="d-flex gap-2">
+                    <a href="/" target="_blank" class="btn btn-outline-secondary">
+                        <i class="bi bi-eye"></i> View
                     </a>
-                    <a href="#" class="list-group-item list-group-item-action" data-section="style">
-                        <i class="bi bi-palette me-2"></i>Style
-                    </a>
-                    <a href="#" class="list-group-item list-group-item-action" data-section="settings">
-                        <i class="bi bi-gear me-2"></i>Settings
-                    </a>
-                    <a href="#" class="list-group-item list-group-item-action" data-section="forms">
-                        <i class="bi bi-envelope me-2"></i>Form Submissions
-                        {% if form_count > 0 %}
-                        <span class="badge bg-secondary float-end">{{ form_count }}</span>
-                        {% endif %}
+                    <a href="{{ url_for('admin_edit_homepage') }}" class="btn btn-primary">
+                        <i class="bi bi-pencil-square"></i> Edit Homepage
                     </a>
                 </div>
             </div>
-            
-            <div class="card mt-3">
-                <div class="card-header">
-                    <h6 class="mb-0"><i class="bi bi-lightning me-2"></i>Quick Actions</h6>
+        </div>
+    </div>
+
+    <div class="row g-4" id="pagesContainer">
+        {% for page in pages %}
+        {% if page.slug != 'homepage' %}
+        <div class="col-md-6 col-lg-4 col-xl-3 page-card" 
+             data-title="{{ page.title|lower }}" 
+             data-status="{{ 'published' if page.is_published else 'draft' }}"
+             data-type="{{ page.page_type or 'blank' }}">
+            <div class="card h-100 page-card-inner">
+                <div class="page-preview-area">
+                    <div class="page-preview-content">
+                        {% if page.page_type == 'landing' %}
+                        <i class="bi bi-rocket-takeoff"></i>
+                        {% elif page.page_type == 'about' %}
+                        <i class="bi bi-people"></i>
+                        {% elif page.page_type == 'contact' %}
+                        <i class="bi bi-envelope"></i>
+                        {% elif page.page_type == 'faq' %}
+                        <i class="bi bi-question-circle"></i>
+                        {% elif page.page_type == 'gallery' %}
+                        <i class="bi bi-images"></i>
+                        {% else %}
+                        <i class="bi bi-file-earmark-text"></i>
+                        {% endif %}
+                    </div>
+                    <div class="page-status">
+                        {% if page.is_published %}
+                        <span class="badge bg-success"><i class="bi bi-globe me-1"></i>Live</span>
+                        {% else %}
+                        <span class="badge bg-warning text-dark"><i class="bi bi-pencil me-1"></i>Draft</span>
+                        {% endif %}
+                    </div>
+                    <div class="page-actions">
+                        <button class="btn btn-sm btn-light" onclick="duplicatePage({{ page.id }})" title="Duplicate">
+                            <i class="bi bi-copy"></i>
+                        </button>
+                        <button class="btn btn-sm btn-light text-danger" onclick="confirmDelete({{ page.id }}, '{{ page.title }}')" title="Delete">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="card-body">
-                    <div class="d-grid gap-2">
-                        <a href="/" target="_blank" class="btn btn-outline-secondary btn-sm">
-                            <i class="bi bi-eye me-1"></i>View Live Site
+                    <h6 class="card-title mb-1">{{ page.title }}</h6>
+                    <p class="text-muted small mb-2">
+                        <i class="bi bi-link-45deg"></i> /page/{{ page.slug }}
+                    </p>
+                    <div class="d-flex justify-content-between align-items-center">
+                        <small class="text-muted">
+                            <i class="bi bi-clock"></i> 
+                            {{ page.updated_at.strftime('%b %d') if page.updated_at else 'New' }}
+                        </small>
+                        <span class="badge bg-light text-dark">{{ page.page_type or 'blank' }}</span>
+                    </div>
+                </div>
+                <div class="card-footer bg-transparent p-2">
+                    <div class="d-flex gap-2">
+                        <a href="/page/{{ page.slug }}" target="_blank" class="btn btn-outline-secondary btn-sm flex-fill">
+                            <i class="bi bi-eye"></i> View
                         </a>
-                        <button class="btn btn-outline-secondary btn-sm" onclick="openSiteSettings()">
-                            <i class="bi bi-brush me-1"></i>Edit Theme
-                        </button>
+                        <a href="{{ url_for('admin_page_editor', page_id=page.id) }}" class="btn btn-primary btn-sm flex-fill">
+                            <i class="bi bi-pencil"></i> Edit
+                        </a>
                     </div>
                 </div>
             </div>
         </div>
+        {% endif %}
+        {% endfor %}
         
-        <div class="col-lg-9">
-            <div id="pages-section">
-                <div class="card mb-4">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <h5 class="mb-0"><i class="bi bi-house me-2"></i>Core Pages</h5>
+        <div class="col-md-6 col-lg-4 col-xl-3">
+            <div class="card h-100 add-page-card" onclick="showCreateModal()">
+                <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5">
+                    <div class="add-icon mb-3">
+                        <i class="bi bi-plus-lg"></i>
                     </div>
-                    <div class="list-group list-group-flush">
-                        <div class="list-group-item d-flex justify-content-between align-items-center">
-                            <div>
-                                <strong>Homepage</strong>
-                                <span class="badge bg-success ms-2">Live</span>
-                                <br><small class="text-muted">Main landing page at /</small>
-                            </div>
-                            <div class="btn-group">
-                                <a href="/" target="_blank" class="btn btn-sm btn-outline-secondary">
-                                    <i class="bi bi-eye"></i>
-                                </a>
-                                <a href="{{ url_for('admin_edit_homepage') }}" class="btn btn-sm btn-primary">
-                                    <i class="bi bi-pencil me-1"></i>Edit
-                                </a>
-                            </div>
-                        </div>
-                        <div class="list-group-item d-flex justify-content-between align-items-center">
-                            <div>
-                                <strong>Properties Page</strong>
-                                <span class="badge bg-success ms-2">Live</span>
-                                <br><small class="text-muted">Property listings at /properties</small>
-                            </div>
-                            <div class="btn-group">
-                                <a href="/properties" target="_blank" class="btn btn-sm btn-outline-secondary">
-                                    <i class="bi bi-eye"></i>
-                                </a>
-                            </div>
-                        </div>
-                        <div class="list-group-item d-flex justify-content-between align-items-center">
-                            <div>
-                                <strong>Login Page</strong>
-                                <span class="badge bg-success ms-2">Live</span>
-                                <br><small class="text-muted">User login at /login</small>
-                            </div>
-                            <div class="btn-group">
-                                <a href="/login" target="_blank" class="btn btn-sm btn-outline-secondary">
-                                    <i class="bi bi-eye"></i>
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <div class="card">
-                    <div class="card-header d-flex justify-content-between align-items-center">
-                        <h5 class="mb-0"><i class="bi bi-files me-2"></i>Custom Pages</h5>
-                        <button class="btn btn-sm btn-primary" onclick="openNewPageModal()">
-                            <i class="bi bi-plus me-1"></i>Add Page
-                        </button>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Page Title</th>
-                                    <th>URL</th>
-                                    <th>Type</th>
-                                    <th>Status</th>
-                                    <th>Last Updated</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for page in pages %}
-                                <tr>
-                                    <td>
-                                        <strong>{{ page.title }}</strong>
-                                    </td>
-                                    <td>
-                                        <code>/page/{{ page.slug }}</code>
-                                    </td>
-                                    <td>
-                                        <span class="badge bg-secondary">{{ page.page_type or 'custom' }}</span>
-                                    </td>
-                                    <td>
-                                        {% if page.is_published %}
-                                        <span class="badge bg-success">Published</span>
-                                        {% else %}
-                                        <span class="badge bg-warning text-dark">Draft</span>
-                                        {% endif %}
-                                    </td>
-                                    <td>
-                                        <small class="text-muted">{{ page.updated_at.strftime('%b %d, %Y') if page.updated_at else 'N/A' }}</small>
-                                    </td>
-                                    <td>
-                                        <div class="btn-group btn-group-sm">
-                                            <a href="/page/{{ page.slug }}" target="_blank" class="btn btn-outline-secondary" title="Preview">
-                                                <i class="bi bi-eye"></i>
-                                            </a>
-                                            <a href="{{ url_for('admin_page_editor', page_id=page.id) }}" class="btn btn-primary" title="Edit">
-                                                <i class="bi bi-pencil"></i>
-                                            </a>
-                                            <button class="btn btn-outline-danger" onclick="deletePage({{ page.id }})" title="Delete">
-                                                <i class="bi bi-trash"></i>
-                                            </button>
-                                        </div>
-                                    </td>
-                                </tr>
-                                {% else %}
-                                <tr>
-                                    <td colspan="6" class="text-center py-5 text-muted">
-                                        <i class="bi bi-file-plus display-4 d-block mb-3"></i>
-                                        <p>No custom pages yet. Create your first page!</p>
-                                        <button class="btn btn-primary" onclick="openNewPageModal()">
-                                            <i class="bi bi-plus me-1"></i>Create Page
-                                        </button>
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-            
-            <div id="style-section" style="display: none;">
-                <div class="card">
-                    <div class="card-header">
-                        <h5 class="mb-0"><i class="bi bi-palette me-2"></i>Site Style</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="row">
-                            <div class="col-md-6">
-                                <h6>Color Theme</h6>
-                                <div class="d-flex gap-2 mb-4">
-                                    <div class="theme-swatch active" style="background: linear-gradient(135deg, #1a365d, #2c5282);" data-theme="professional" title="Professional"></div>
-                                    <div class="theme-swatch" style="background: linear-gradient(135deg, #065f46, #047857);" data-theme="nature" title="Nature"></div>
-                                    <div class="theme-swatch" style="background: linear-gradient(135deg, #7c3aed, #a855f7);" data-theme="creative" title="Creative"></div>
-                                    <div class="theme-swatch" style="background: linear-gradient(135deg, #dc2626, #f97316);" data-theme="bold" title="Bold"></div>
-                                    <div class="theme-swatch" style="background: linear-gradient(135deg, #0891b2, #06b6d4);" data-theme="ocean" title="Ocean"></div>
-                                    <div class="theme-swatch" style="background: linear-gradient(135deg, #374151, #6b7280);" data-theme="minimal" title="Minimal"></div>
-                                </div>
-                                
-                                <h6>Custom Colors</h6>
-                                <div class="row g-3 mb-4">
-                                    <div class="col-3">
-                                        <label class="form-label small">Primary</label>
-                                        <input type="color" class="form-control form-control-color w-100" id="primaryColor" value="#1a365d">
-                                    </div>
-                                    <div class="col-3">
-                                        <label class="form-label small">Secondary</label>
-                                        <input type="color" class="form-control form-control-color w-100" id="secondaryColor" value="#2c5282">
-                                    </div>
-                                    <div class="col-3">
-                                        <label class="form-label small">Accent</label>
-                                        <input type="color" class="form-control form-control-color w-100" id="accentColor" value="#3182ce">
-                                    </div>
-                                    <div class="col-3">
-                                        <label class="form-label small">Text</label>
-                                        <input type="color" class="form-control form-control-color w-100" id="textColor" value="#1a202c">
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <h6>Typography</h6>
-                                <div class="mb-3">
-                                    <label class="form-label">Body Font</label>
-                                    <select class="form-select" id="bodyFont">
-                                        <option value="'Inter', sans-serif">Inter (Modern)</option>
-                                        <option value="'Roboto', sans-serif">Roboto (Clean)</option>
-                                        <option value="'Open Sans', sans-serif">Open Sans (Readable)</option>
-                                        <option value="'Lato', sans-serif">Lato (Friendly)</option>
-                                        <option value="'Montserrat', sans-serif">Montserrat (Bold)</option>
-                                    </select>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Heading Font</label>
-                                    <select class="form-select" id="headingFont">
-                                        <option value="inherit">Same as body</option>
-                                        <option value="'Playfair Display', serif">Playfair Display</option>
-                                        <option value="'Poppins', sans-serif">Poppins</option>
-                                        <option value="'Raleway', sans-serif">Raleway</option>
-                                    </select>
-                                </div>
-                            </div>
-                        </div>
-                        <button class="btn btn-primary" onclick="saveStyleSettings()">
-                            <i class="bi bi-check me-1"></i>Save Style Settings
-                        </button>
-                    </div>
-                </div>
-            </div>
-            
-            <div id="settings-section" style="display: none;">
-                <div class="card">
-                    <div class="card-header">
-                        <h5 class="mb-0"><i class="bi bi-gear me-2"></i>Site Settings</h5>
-                    </div>
-                    <div class="card-body">
-                        <div class="row">
-                            <div class="col-md-6">
-                                <h6>Site Information</h6>
-                                <div class="mb-3">
-                                    <label class="form-label">Site Title</label>
-                                    <input type="text" class="form-control" id="siteTitle" value="PACT Investment Platform">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Tagline</label>
-                                    <input type="text" class="form-control" id="siteTagline" value="Invest in Premium Real Estate">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Contact Email</label>
-                                    <input type="email" class="form-control" id="contactEmail" value="contact@pact.com">
-                                </div>
-                            </div>
-                            <div class="col-md-6">
-                                <h6>SEO Settings</h6>
-                                <div class="mb-3">
-                                    <label class="form-label">Meta Title</label>
-                                    <input type="text" class="form-control" id="metaTitle" placeholder="PACT - Property Investment Platform">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Meta Description</label>
-                                    <textarea class="form-control" id="metaDescription" rows="3" placeholder="Invest in premium real estate with as little as $1,000..."></textarea>
-                                </div>
-                            </div>
-                        </div>
-                        <button class="btn btn-primary" onclick="saveSiteSettings()">
-                            <i class="bi bi-check me-1"></i>Save Settings
-                        </button>
-                    </div>
-                </div>
-            </div>
-            
-            <div id="forms-section" style="display: none;">
-                <div class="card">
-                    <div class="card-header">
-                        <h5 class="mb-0"><i class="bi bi-envelope me-2"></i>Form Submissions</h5>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Page</th>
-                                    <th>Form</th>
-                                    <th>Data</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for submission in form_submissions %}
-                                <tr>
-                                    <td>{{ submission.submitted_at.strftime('%b %d, %Y %H:%M') }}</td>
-                                    <td>{{ submission.page.title }}</td>
-                                    <td>{{ submission.form_name or 'Contact Form' }}</td>
-                                    <td>
-                                        <button class="btn btn-sm btn-outline-primary" onclick="viewFormData({{ submission.data | tojson | e }})">
-                                            View Data
-                                        </button>
-                                    </td>
-                                    <td>
-                                        {% if submission.is_read %}
-                                        <span class="badge bg-secondary">Read</span>
-                                        {% else %}
-                                        <span class="badge bg-primary">New</span>
-                                        {% endif %}
-                                    </td>
-                                </tr>
-                                {% else %}
-                                <tr>
-                                    <td colspan="5" class="text-center py-4 text-muted">
-                                        No form submissions yet
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
+                    <h6 class="text-muted mb-1">Add New Page</h6>
+                    <p class="text-muted small mb-0">Create a new page for your site</p>
                 </div>
             </div>
         </div>
     </div>
+
+    {% if form_submissions and form_submissions|length > 0 %}
+    <div class="card mt-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0"><i class="bi bi-inbox me-2"></i>Recent Form Submissions</h5>
+            {% if form_count > 0 %}
+            <span class="badge bg-primary">{{ form_count }} new</span>
+            {% endif %}
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Date</th>
+                        <th>Page</th>
+                        <th>Data</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for sub in form_submissions[:5] %}
+                    <tr>
+                        <td>{{ sub.submitted_at.strftime('%b %d, %H:%M') }}</td>
+                        <td>{{ sub.page.title if sub.page else 'Unknown' }}</td>
+                        <td><code class="small">{{ (sub.form_data|string)[:40] }}...</code></td>
+                        <td>
+                            <span class="badge {{ 'bg-secondary' if sub.is_read else 'bg-primary' }}">
+                                {{ 'Read' if sub.is_read else 'New' }}
+                            </span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
 </div>
 
-<div class="modal fade" id="newPageModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
+<div class="modal fade" id="createModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title"><i class="bi bi-file-plus me-2"></i>Add Page</h5>
+            <div class="modal-header border-0 pb-0">
+                <h4 class="modal-title">Create New Page</h4>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <div class="modal-body">
+            <div class="modal-body pt-2">
                 <div class="mb-4">
-                    <label class="form-label">What page would you like to add?</label>
-                    <input type="text" class="form-control form-control-lg" id="newPageTitle" placeholder="Page name">
+                    <label class="form-label fw-semibold">Page Title</label>
+                    <input type="text" class="form-control form-control-lg" id="pageTitle" 
+                           placeholder="Enter page title..." oninput="updateSlug()">
+                    <div class="form-text">
+                        URL: <code id="slugPreview">/page/your-page</code>
+                    </div>
                 </div>
                 
-                <h6 class="text-muted mb-3">Commonly added pages</h6>
-                <div class="row g-3">
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('about')">
-                            <i class="bi bi-info-circle"></i>
-                            <span>About</span>
+                <label class="form-label fw-semibold">Choose Template</label>
+                <div class="row g-3 template-grid">
+                    <div class="col-4 col-md-3">
+                        <div class="template-option selected" data-type="blank" onclick="selectTemplate(this)">
+                            <div class="template-icon"><i class="bi bi-file-earmark"></i></div>
+                            <div class="template-label">Blank</div>
                         </div>
                     </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('blank')">
-                            <i class="bi bi-file-earmark"></i>
-                            <span>Blank</span>
+                    <div class="col-4 col-md-3">
+                        <div class="template-option" data-type="landing" onclick="selectTemplate(this)">
+                            <div class="template-icon" style="background: linear-gradient(135deg, #1a365d, #2c5282);">
+                                <i class="bi bi-rocket-takeoff text-white"></i>
+                            </div>
+                            <div class="template-label">Landing</div>
                         </div>
                     </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('blog')">
-                            <i class="bi bi-journal-text"></i>
-                            <span>Blog</span>
+                    <div class="col-4 col-md-3">
+                        <div class="template-option" data-type="about" onclick="selectTemplate(this)">
+                            <div class="template-icon" style="background: linear-gradient(135deg, #065f46, #059669);">
+                                <i class="bi bi-people text-white"></i>
+                            </div>
+                            <div class="template-label">About</div>
                         </div>
                     </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('coming-soon')">
-                            <i class="bi bi-clock"></i>
-                            <span>Coming soon</span>
+                    <div class="col-4 col-md-3">
+                        <div class="template-option" data-type="contact" onclick="selectTemplate(this)">
+                            <div class="template-icon" style="background: linear-gradient(135deg, #b45309, #d97706);">
+                                <i class="bi bi-envelope text-white"></i>
+                            </div>
+                            <div class="template-label">Contact</div>
                         </div>
                     </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('contact')">
-                            <i class="bi bi-chat-dots"></i>
-                            <span>Contact</span>
+                    <div class="col-4 col-md-3">
+                        <div class="template-option" data-type="faq" onclick="selectTemplate(this)">
+                            <div class="template-icon" style="background: linear-gradient(135deg, #7c3aed, #a855f7);">
+                                <i class="bi bi-question-circle text-white"></i>
+                            </div>
+                            <div class="template-label">FAQ</div>
                         </div>
                     </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('events')">
-                            <i class="bi bi-calendar-event"></i>
-                            <span>Events</span>
+                    <div class="col-4 col-md-3">
+                        <div class="template-option" data-type="gallery" onclick="selectTemplate(this)">
+                            <div class="template-icon" style="background: linear-gradient(135deg, #be185d, #ec4899);">
+                                <i class="bi bi-images text-white"></i>
+                            </div>
+                            <div class="template-label">Gallery</div>
                         </div>
                     </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('faq')">
-                            <i class="bi bi-question-circle"></i>
-                            <span>FAQ</span>
+                    <div class="col-4 col-md-3">
+                        <div class="template-option" data-type="pricing" onclick="selectTemplate(this)">
+                            <div class="template-icon" style="background: linear-gradient(135deg, #0891b2, #22d3ee);">
+                                <i class="bi bi-currency-dollar text-white"></i>
+                            </div>
+                            <div class="template-label">Pricing</div>
                         </div>
                     </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('gallery')">
-                            <i class="bi bi-images"></i>
-                            <span>Gallery</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('how-it-works')">
-                            <i class="bi bi-gear"></i>
-                            <span>How it works</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('invoice')">
-                            <i class="bi bi-receipt"></i>
-                            <span>Invoice</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('landing')">
-                            <i class="bi bi-display"></i>
-                            <span>Landing page</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('menu')">
-                            <i class="bi bi-list"></i>
-                            <span>Menu</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('news')">
-                            <i class="bi bi-newspaper"></i>
-                            <span>News</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('press')">
-                            <i class="bi bi-megaphone"></i>
-                            <span>Press</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('pricing')">
-                            <i class="bi bi-currency-dollar"></i>
-                            <span>Pricing</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('privacy')">
-                            <i class="bi bi-shield-check"></i>
-                            <span>Privacy policy</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('products')">
-                            <i class="bi bi-tag"></i>
-                            <span>Products</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('projects')">
-                            <i class="bi bi-folder"></i>
-                            <span>Projects</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('resources')">
-                            <i class="bi bi-link-45deg"></i>
-                            <span>Resources</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('services')">
-                            <i class="bi bi-briefcase"></i>
-                            <span>Services</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('team')">
-                            <i class="bi bi-people"></i>
-                            <span>Team</span>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="page-template-card" onclick="selectPageTemplate('testimonials')">
-                            <i class="bi bi-chat-quote"></i>
-                            <span>Testimonials</span>
+                    <div class="col-4 col-md-3">
+                        <div class="template-option" data-type="team" onclick="selectTemplate(this)">
+                            <div class="template-icon" style="background: linear-gradient(135deg, #dc2626, #f87171);">
+                                <i class="bi bi-person-badge text-white"></i>
+                            </div>
+                            <div class="template-label">Team</div>
                         </div>
                     </div>
                 </div>
             </div>
-            <div class="modal-footer">
+            <div class="modal-footer border-0">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-primary" onclick="createNewPage()">Create Page</button>
+                <button type="button" class="btn btn-primary btn-lg px-4" onclick="createPage()" id="createBtn">
+                    <i class="bi bi-plus-lg me-1"></i>Create Page
+                </button>
             </div>
         </div>
     </div>
 </div>
 
-<div class="modal fade" id="formDataModal" tabindex="-1">
-    <div class="modal-dialog">
+<div class="modal fade" id="deleteModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Form Submission Data</h5>
+            <div class="modal-header border-0">
+                <h5 class="modal-title"><i class="bi bi-exclamation-triangle text-danger me-2"></i>Delete Page</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <pre id="formDataContent" style="white-space: pre-wrap; word-break: break-word;"></pre>
+                <p>Are you sure you want to delete "<strong id="deletePageTitle"></strong>"?</p>
+                <p class="text-muted small mb-0">This action cannot be undone.</p>
+            </div>
+            <div class="modal-footer border-0">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-danger" onclick="deletePage()" id="confirmDeleteBtn">
+                    <i class="bi bi-trash me-1"></i>Delete
+                </button>
             </div>
         </div>
     </div>
 </div>
 
 <style>
-.theme-swatch {
-    width: 50px;
-    height: 50px;
-    border-radius: 8px;
+.page-card-inner {
+    border: 1px solid #e2e8f0;
+    transition: all 0.2s ease;
+    overflow: hidden;
+}
+.page-card-inner:hover {
+    box-shadow: 0 10px 40px rgba(0,0,0,0.1);
+    transform: translateY(-4px);
+}
+.page-preview-area {
+    height: 120px;
+    background: linear-gradient(135deg, #f1f5f9, #e2e8f0);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.page-preview-content i {
+    font-size: 3rem;
+    color: #94a3b8;
+}
+.page-status {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+}
+.page-actions {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    opacity: 0;
+    transition: opacity 0.2s;
+}
+.page-card-inner:hover .page-actions {
+    opacity: 1;
+}
+.add-page-card {
+    border: 2px dashed #cbd5e1;
     cursor: pointer;
-    border: 3px solid transparent;
     transition: all 0.2s;
+    min-height: 240px;
 }
-.theme-swatch:hover, .theme-swatch.active {
-    border-color: #0d6efd;
-    transform: scale(1.1);
+.add-page-card:hover {
+    border-color: #3b82f6;
+    background: #f8fafc;
 }
-.page-template-card {
-    border: 1px solid #dee2e6;
-    border-radius: 8px;
+.add-icon {
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    background: #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.add-icon i {
+    font-size: 1.5rem;
+    color: #64748b;
+}
+.add-page-card:hover .add-icon {
+    background: #3b82f6;
+}
+.add-page-card:hover .add-icon i {
+    color: white;
+}
+.template-option {
+    border: 2px solid #e2e8f0;
+    border-radius: 12px;
     padding: 15px;
     text-align: center;
     cursor: pointer;
     transition: all 0.2s;
 }
-.page-template-card:hover {
-    border-color: #0d6efd;
-    background: #f8f9fa;
+.template-option:hover {
+    border-color: #3b82f6;
 }
-.page-template-card.selected {
-    border-color: #0d6efd;
-    background: #e7f1ff;
+.template-option.selected {
+    border-color: #3b82f6;
+    background: #eff6ff;
 }
-.page-template-card i {
+.template-icon {
+    width: 60px;
+    height: 60px;
+    border-radius: 12px;
+    background: #f1f5f9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 10px;
+}
+.template-icon i {
     font-size: 1.5rem;
-    display: block;
-    margin-bottom: 8px;
-    color: #6c757d;
+    color: #64748b;
 }
-.page-template-card span {
+.template-label {
     font-size: 0.85rem;
+    font-weight: 500;
 }
 </style>
 
 <script>
-let selectedTemplate = 'blank';
+let selectedType = 'blank';
+let deletePageId = null;
+let createModal, deleteModal;
 
-document.querySelectorAll('[data-section]').forEach(link => {
-    link.addEventListener('click', function(e) {
-        e.preventDefault();
-        document.querySelectorAll('[data-section]').forEach(l => l.classList.remove('active'));
-        this.classList.add('active');
-        
-        const section = this.dataset.section;
-        document.querySelectorAll('[id$="-section"]').forEach(s => s.style.display = 'none');
-        document.getElementById(section + '-section').style.display = 'block';
-    });
+document.addEventListener('DOMContentLoaded', function() {
+    createModal = new bootstrap.Modal(document.getElementById('createModal'));
+    deleteModal = new bootstrap.Modal(document.getElementById('deleteModal'));
 });
 
-function openNewPageModal() {
-    const modal = new bootstrap.Modal(document.getElementById('newPageModal'));
-    modal.show();
+function showCreateModal() {
+    document.getElementById('pageTitle').value = '';
+    document.getElementById('slugPreview').textContent = '/page/your-page';
+    document.querySelectorAll('.template-option').forEach(t => t.classList.remove('selected'));
+    document.querySelector('.template-option[data-type="blank"]').classList.add('selected');
+    selectedType = 'blank';
+    createModal.show();
 }
 
-function selectPageTemplate(template) {
-    selectedTemplate = template;
-    document.querySelectorAll('.page-template-card').forEach(c => c.classList.remove('selected'));
-    event.currentTarget.classList.add('selected');
-    
-    const titles = {
-        'about': 'About Us',
-        'blank': 'New Page',
-        'blog': 'Blog',
-        'coming-soon': 'Coming Soon',
-        'contact': 'Contact Us',
-        'events': 'Events',
-        'faq': 'Frequently Asked Questions',
-        'gallery': 'Gallery',
-        'how-it-works': 'How It Works',
-        'invoice': 'Invoice',
-        'landing': 'Landing Page',
-        'menu': 'Menu',
-        'news': 'News',
-        'press': 'Press',
-        'pricing': 'Pricing',
-        'privacy': 'Privacy Policy',
-        'products': 'Products',
-        'projects': 'Projects',
-        'resources': 'Resources',
-        'services': 'Services',
-        'team': 'Our Team',
-        'testimonials': 'Testimonials'
-    };
-    
-    document.getElementById('newPageTitle').value = titles[template] || template;
+function selectTemplate(el) {
+    document.querySelectorAll('.template-option').forEach(t => t.classList.remove('selected'));
+    el.classList.add('selected');
+    selectedType = el.dataset.type;
 }
 
-function createNewPage() {
-    const title = document.getElementById('newPageTitle').value;
+function updateSlug() {
+    const title = document.getElementById('pageTitle').value;
+    const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'your-page';
+    document.getElementById('slugPreview').textContent = '/page/' + slug;
+}
+
+function createPage() {
+    const title = document.getElementById('pageTitle').value.trim();
     if (!title) {
         alert('Please enter a page title');
         return;
     }
     
+    const btn = document.getElementById('createBtn');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Creating...';
+    
     fetch('/api/pages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: title, page_type: selectedTemplate })
+        body: JSON.stringify({ title: title, page_type: selectedType })
     })
-    .then(r => r.json())
+    .then(res => res.json())
     .then(data => {
-        if (data.id) {
-            window.location.href = '/admin/page-editor/' + data.id;
+        if (data.error) {
+            alert(data.error);
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-plus-lg me-1"></i>Create Page';
         } else {
-            alert('Error creating page');
+            window.location.href = '/admin/page-editor/' + data.id;
+        }
+    })
+    .catch(err => {
+        console.error(err);
+        alert('Failed to create page');
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-plus-lg me-1"></i>Create Page';
+    });
+}
+
+function confirmDelete(pageId, title) {
+    deletePageId = pageId;
+    document.getElementById('deletePageTitle').textContent = title;
+    deleteModal.show();
+}
+
+function deletePage() {
+    if (!deletePageId) return;
+    
+    fetch('/api/pages/' + deletePageId, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' }
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.error) {
+            alert(data.error);
+        } else {
+            location.reload();
         }
     });
 }
 
-function deletePage(pageId) {
-    if (confirm('Are you sure you want to delete this page?')) {
-        fetch('/api/pages/' + pageId, { method: 'DELETE' })
-        .then(r => r.json())
-        .then(data => {
-            if (data.success) {
-                location.reload();
-            }
-        });
-    }
-}
-
-function viewFormData(data) {
-    document.getElementById('formDataContent').textContent = JSON.stringify(data, null, 2);
-    const modal = new bootstrap.Modal(document.getElementById('formDataModal'));
-    modal.show();
-}
-
-function openSiteSettings() {
-    document.querySelectorAll('[data-section]').forEach(l => l.classList.remove('active'));
-    document.querySelector('[data-section="settings"]').classList.add('active');
-    document.querySelectorAll('[id$="-section"]').forEach(s => s.style.display = 'none');
-    document.getElementById('settings-section').style.display = 'block';
-}
-
-function saveSiteSettings() {
-    const settings = {
-        site_title: document.getElementById('siteTitle').value,
-        site_tagline: document.getElementById('siteTagline').value,
-        contact_email: document.getElementById('contactEmail').value,
-        meta_title: document.getElementById('metaTitle').value,
-        meta_description: document.getElementById('metaDescription').value
-    };
-    
-    fetch('/api/site-settings', {
+function duplicatePage(pageId) {
+    fetch('/api/pages/' + pageId + '/duplicate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings)
+        headers: { 'Content-Type': 'application/json' }
     })
-    .then(r => r.json())
+    .then(res => res.json())
     .then(data => {
-        if (data.success) {
-            alert('Settings saved successfully!');
+        if (data.error) {
+            alert(data.error);
+        } else {
+            window.location.href = '/admin/page-editor/' + data.id;
         }
     });
 }
 
-function saveStyleSettings() {
-    const settings = {
-        primary_color: document.getElementById('primaryColor').value,
-        secondary_color: document.getElementById('secondaryColor').value,
-        accent_color: document.getElementById('accentColor').value,
-        text_color: document.getElementById('textColor').value,
-        body_font: document.getElementById('bodyFont').value,
-        heading_font: document.getElementById('headingFont').value
-    };
+function filterPages() {
+    const search = document.getElementById('searchInput').value.toLowerCase();
+    const status = document.getElementById('statusFilter').value;
+    const type = document.getElementById('typeFilter').value;
     
-    fetch('/api/site-settings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings)
-    })
-    .then(r => r.json())
-    .then(data => {
-        if (data.success) {
-            alert('Style settings saved successfully!');
-        }
+    document.querySelectorAll('.page-card').forEach(card => {
+        const title = card.dataset.title || '';
+        const cardStatus = card.dataset.status || '';
+        const cardType = card.dataset.type || '';
+        
+        const matchSearch = title.includes(search);
+        const matchStatus = !status || cardStatus === status;
+        const matchType = !type || cardType === type;
+        
+        card.style.display = (matchSearch && matchStatus && matchType) ? '' : 'none';
     });
 }
 </script>

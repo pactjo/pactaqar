@@ -199,7 +199,7 @@
 <body>
     <div class="editor-header">
         <div class="page-info">
-            <a href="{{ url_for('admin.index') }}" class="btn btn-outline-light btn-sm" title="Back to Admin">
+            <a href="{{ url_for('admin_pages') }}" class="btn btn-outline-light btn-sm" title="Back to Pages">
                 <i class="bi bi-arrow-left"></i>
             </a>
             <h1>
@@ -824,10 +824,24 @@
         fetch(`/api/pages/${pageId}/load`)
             .then(res => res.json())
             .then(data => {
-                if (data.html) editor.setComponents(data.html);
-                if (data.css) editor.setStyle(data.css);
+                if (data.html && data.html.trim()) {
+                    editor.setComponents(data.html);
+                    if (data.css) editor.setStyle(data.css);
+                } else {
+                    editor.setComponents(`
+                        <div style="min-height: 60vh; display: flex; align-items: center; justify-content: center; text-align: center; padding: 40px;">
+                            <div>
+                                <h2 style="color: #64748b; margin-bottom: 16px;">Start Building Your Page</h2>
+                                <p style="color: #94a3b8; margin-bottom: 24px;">Drag blocks from the left sidebar or click them to add content</p>
+                            </div>
+                        </div>
+                    `);
+                }
             })
-            .catch(err => console.error('Error loading page:', err));
+            .catch(err => {
+                console.error('Error loading page:', err);
+                editor.setComponents('<div style="padding: 40px; text-align: center; color: #64748b;"><h3>Page content will appear here</h3><p>Add blocks from the sidebar to get started</p></div>');
+            });
         
         editor.on('change:changesCount', () => {
             updateSaveStatus('Unsaved changes...');
@@ -866,7 +880,11 @@
         
         function previewPage() {
             savePage();
+            {% if page.slug == 'homepage' %}
+            setTimeout(() => window.open('/', '_blank'), 500);
+            {% else %}
             setTimeout(() => window.open(`/page/{{ page.slug }}`, '_blank'), 500);
+            {% endif %}
         }
         
         function togglePublish() {

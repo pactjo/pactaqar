@@ -97,13 +97,26 @@ PACT is a full-stack property investment platform that enables fractional real e
 9. Build and edit website pages with drag-and-drop editor
 
 ### Website Builder (Admin)
-1. Access Admin Panel > Website Builder > Pages
-2. Create new pages from templates (About, Contact, FAQ, Gallery, Landing)
-3. Use GrapesJS visual editor for drag-and-drop page building
-4. Add sections, layouts, text, images, forms
-5. Upload assets for use in pages
-6. Preview and publish pages
-7. View form submissions from public pages
+1. Access Admin Panel > Website Builder (/admin/pages)
+2. View all existing pages with search and filter by status/type
+3. Create new pages from templates:
+   - Blank, Landing, About, Contact, FAQ, Gallery, Pricing, Team
+4. Edit homepage directly with "Edit Homepage" button
+5. Use GrapesJS visual editor for drag-and-drop page building:
+   - Layout blocks: Container, 2-Column, 3-Column, Sections
+   - Text blocks: Headings, Paragraphs, Lists, Quotes
+   - Button blocks: Primary, Secondary, CTA, Link buttons
+   - Navigation: Navbar, Footer, Breadcrumb, Sidebar
+   - Sections: Hero, Features, CTA, Testimonials, Gallery, Pricing, Team, FAQ
+   - Forms: Contact, Newsletter, Lead Capture, RSVP, Registration, Appointment, Feedback
+   - Form fields: Text, Email, Phone, Textarea, Dropdown, Checkbox, Radio, Date, Time, Number, File Upload, Range Slider
+   - Integrations: Payment Button, Checkout Form, Donation, PayPal, Calendly, Google Map, Poll
+   - Social/Embeds: YouTube, Vimeo, Spotify, SoundCloud, X/Twitter, Instagram, TikTok, Podcast
+6. Upload assets via asset manager
+7. Auto-save with manual save option
+8. Preview and publish/unpublish pages
+9. Duplicate and delete pages
+10. View form submissions
 
 ## API Endpoints
 
@@ -139,6 +152,8 @@ PACT is a full-stack property investment platform that enables fractional real e
 
 ### Website Builder
 - `POST /api/pages` - Create new page
+- `DELETE /api/pages/{id}` - Delete a page
+- `POST /api/pages/{id}/duplicate` - Duplicate a page
 - `GET /api/pages/{id}/load` - Load page data for editor
 - `POST /api/pages/{id}/save` - Save page from editor
 - `POST /api/pages/{id}/publish` - Publish page

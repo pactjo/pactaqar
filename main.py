@@ -2363,16 +2363,53 @@ def api_delete_page(page_id):
     return jsonify({'success': True})
 
 
+@app.route('/api/pages/<int:page_id>/duplicate', methods=['POST'])
+@admin_required
+def api_duplicate_page(page_id):
+    """Duplicate a page"""
+    page = db.session.get(Page, page_id)
+    if not page:
+        return jsonify({'error': 'Page not found'}), 404
+    
+    base_slug = page.slug + '-copy'
+    slug = base_slug
+    counter = 1
+    while Page.query.filter_by(slug=slug).first():
+        slug = f"{base_slug}-{counter}"
+        counter += 1
+    
+    user = get_current_user()
+    new_page = Page(
+        title=f"{page.title} (Copy)",
+        slug=slug,
+        project_json=page.project_json.copy() if page.project_json else {},
+        page_type=page.page_type,
+        is_published=False,
+        created_by=user.id if user else None
+    )
+    db.session.add(new_page)
+    db.session.commit()
+    
+    return jsonify({'success': True, 'id': new_page.id, 'slug': new_page.slug})
+
+
 @app.route('/api/pages/<int:page_id>/load', methods=['GET'])
 @admin_required
 def api_load_page(page_id):
     """Load page data for GrapesJS editor"""
     page = db.session.get(Page, page_id)
     if not page:
-        return jsonify({}), 200
+        return jsonify({'html': '', 'css': '', 'javascript': ''}), 200
     
     data = page.project_json or {}
-    return jsonify(data)
+    if not isinstance(data, dict):
+        data = {}
+    
+    return jsonify({
+        'html': data.get('html', ''),
+        'css': data.get('css', ''),
+        'javascript': data.get('javascript', '')
+    })
 
 
 @app.route('/api/pages/<int:page_id>/save', methods=['POST'])
