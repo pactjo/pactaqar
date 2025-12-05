@@ -30,6 +30,9 @@ PACT is a full-stack property investment platform that enables fractional real e
 - **Distribution**: Revenue distributions
 - **Account/JournalEntry/JournalLine**: Double-entry accounting
 - **ContractTemplate**: Investment contract templates
+- **Page**: Website pages built with GrapesJS
+- **FormSubmission**: Form submissions from public pages
+- **SiteSettings**: Site-wide configuration (themes, navigation, footer, SEO)
 
 #### Main Application (main.py)
 - Flask app configuration
@@ -143,6 +146,10 @@ PACT is a full-stack property investment platform that enables fractional real e
 - `POST /api/upload-asset` - Upload image/file for pages
 - `POST /api/form-submit/{page_id}` - Handle form submissions
 - `GET /page/{slug}` - View published page
+- `GET /api/site-settings` - Get all site settings
+- `POST /api/site-settings` - Save site settings
+- `GET /api/site-settings/{key}` - Get specific setting
+- `GET /api/all-pages` - List all pages for navigation management
 
 ### Accounting
 - `POST /api/ledger/export` - Export ledger
