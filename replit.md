@@ -43,8 +43,10 @@ PACT is a full-stack property investment platform that enables fractional real e
 ```
 ├── main.py              # Main Flask application
 ├── models.py            # SQLAlchemy database models
+├── services.py          # Contract/certificate generation services
+├── storage_service.py   # Object storage with presigned URLs
 ├── templates/           # Jinja2 HTML templates
-│   ├── base.html        # Base template
+│   ├── base.html        # Base template with navigation
 │   ├── index.html       # Homepage
 │   ├── login.html       # Login page
 │   ├── register.html    # Registration page
@@ -55,9 +57,10 @@ PACT is a full-stack property investment platform that enables fractional real e
 │   ├── contract_review.html
 │   ├── payment.html
 │   ├── payment_success.html
-│   ├── dashboard.html
-│   ├── wallet.html
-│   ├── documents.html
+│   ├── dashboard.html   # Investor dashboard
+│   ├── portfolio.html   # Shareholdings and distributions
+│   ├── wallet.html      # Wallet balance and transactions
+│   ├── documents.html   # Document management
 │   └── admin/
 │       └── index.html   # Admin dashboard
 ├── static/              # CSS, JS, images
@@ -107,6 +110,16 @@ PACT is a full-stack property investment platform that enables fractional real e
 ### KYC Management
 - `POST /api/kyc/{id}/approve` - Approve KYC
 - `POST /api/kyc/{id}/reject` - Reject KYC
+
+### Contract & Certificate Management
+- `POST /api/contracts/{investment_id}/generate` - Generate investment contract
+- `POST /api/contracts/{investment_id}/sign` - Sign contract (API endpoint)
+- `POST /api/certificates/{shareholder_id}/generate` - Generate share certificate
+
+### Document Storage
+- `POST /api/storage/upload-url` - Get presigned upload URL
+- `POST /api/storage/download-url` - Get presigned download URL
+- `GET /api/documents/{doc_id}` - Download document
 
 ### Accounting
 - `POST /api/ledger/export` - Export ledger
