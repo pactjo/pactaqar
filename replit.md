@@ -49,8 +49,12 @@ PACT is a full-stack property investment platform that enables fractional real e
 ├── services.py          # Contract/certificate generation services
 ├── storage_service.py   # Object storage with presigned URLs
 ├── templates/           # Jinja2 HTML templates
-│   ├── base.html        # Base template with navigation
-│   ├── index.html       # Homepage
+│   ├── base.html        # Base template with navigation and footer
+│   ├── index.html       # Homepage with 5-year goals and fee structure
+│   ├── about.html       # About Us page (fractional ownership info)
+│   ├── terms.html       # Terms and Conditions page
+│   ├── privacy.html     # Privacy Policy page
+│   ├── risks.html       # Key Risks disclosure page
 │   ├── login.html       # Login page
 │   ├── register.html    # Registration page
 │   ├── kyc_onboarding.html
