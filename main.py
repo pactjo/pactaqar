@@ -585,6 +585,26 @@ def index():
     return render_template('index.html', properties=properties)
 
 
+@app.route('/about')
+def about_page():
+    return render_template('about.html')
+
+
+@app.route('/terms')
+def terms_page():
+    return render_template('terms.html')
+
+
+@app.route('/privacy')
+def privacy_page():
+    return render_template('privacy.html')
+
+
+@app.route('/risks')
+def risks_page():
+    return render_template('risks.html')
+
+
 @app.route('/register', methods=['GET', 'POST'])
 def register():
     if request.method == 'POST':
