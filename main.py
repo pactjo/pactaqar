@@ -23,7 +23,7 @@ from models import (
     Distribution, DistributionType, DistributionPayout, Account, JournalEntry, JournalLine,
     Event, FeesConfig, LedgerExport, AuditLog, Notification, Page, FormSubmission, SiteSettings,
     PerformanceWaterfall, ContractAgreement, ContractAgreementType, LegalAppendix, LegalAppendixType,
-    PropertyDocument
+    PropertyDocument, FileAttachment, FileAttachmentType, ESignatureStatus, ESignatureRequest
 )
 from werkzeug.utils import secure_filename
 
@@ -121,6 +121,12 @@ class SecureAdminIndexView(AdminIndexView):
 
 
 class SecureModelView(ModelView):
+    extra_css = [
+        'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css',
+        'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap',
+        '/static/css/admin-custom.css'
+    ]
+    
     def is_accessible(self):
         if 'user_id' not in session:
             return False
@@ -137,6 +143,13 @@ class UserAdminView(SecureModelView):
     column_searchable_list = ['email', 'first_name', 'last_name']
     column_filters = ['role', 'is_active', 'created_at']
     form_excluded_columns = ['password_hash', 'investments', 'wallet', 'documents']
+    can_view_details = True
+    details_template = 'admin/user_detail.html'
+    
+    def _format_email_link(view, context, model, name):
+        return Markup(f'<a href="{url_for("user.details_view", id=model.id)}">{model.email}</a>')
+    
+    column_formatters = {'email': _format_email_link}
     
     @action('activate', 'Activate Users', 'Are you sure you want to activate selected users?')
     def action_activate(self, ids):
@@ -345,9 +358,70 @@ class PropertyAdminView(SecureModelView):
 
 
 class InvestmentAdminView(SecureModelView):
-    column_list = ['reference_number', 'investor', 'property', 'amount', 'tickets_purchased', 'status', 'created_at']
+    column_list = ['reference_number', 'investor', 'property', 'amount', 'tickets_purchased', 'status', 'payment_status', 'created_at']
     column_searchable_list = ['reference_number']
     column_filters = ['status', 'created_at']
+    can_view_details = True
+    details_template = 'admin/investment_detail.html'
+    column_labels = {
+        'reference_number': 'Reference #',
+        'tickets_purchased': 'Tickets',
+        'payment_status': 'Payment'
+    }
+    
+    def _format_reference_link(view, context, model, name):
+        return Markup(f'<a href="{url_for("investment.details_view", id=model.id)}" class="fw-bold text-primary">{model.reference_number}</a>')
+    
+    def _format_investor_link(view, context, model, name):
+        if model.investor:
+            return Markup(f'<a href="{url_for("user.details_view", id=model.investor.id)}">{model.investor.full_name}</a>')
+        return "N/A"
+    
+    def _format_property_link(view, context, model, name):
+        if model.property:
+            return Markup(f'<a href="{url_for("property.edit_view", id=model.property.id)}">{model.property.title[:30]}...</a>' if len(model.property.title) > 30 else f'<a href="{url_for("property.edit_view", id=model.property.id)}">{model.property.title}</a>')
+        return "N/A"
+    
+    def _format_amount(view, context, model, name):
+        amount = model.amount or 0
+        return Markup(f'<span class="fw-bold">${amount:,.2f}</span>')
+    
+    def _format_status_badge(view, context, model, name):
+        status_colors = {
+            'PENDING': 'warning',
+            'CONTRACT_SENT': 'info',
+            'CONTRACT_SIGNED': 'primary',
+            'PAYMENT_PENDING': 'secondary',
+            'PAYMENT_RECEIVED': 'success',
+            'COMPLETED': 'success',
+            'CANCELLED': 'danger',
+            'REFUNDED': 'dark'
+        }
+        color = status_colors.get(model.status.name, 'secondary')
+        return Markup(f'<span class="badge bg-{color}">{model.status.value.replace("_", " ").title()}</span>')
+    
+    def _format_payment_status(view, context, model, name):
+        payment = Payment.query.filter_by(investment_id=model.id).first()
+        if payment:
+            status_colors = {
+                'PENDING': 'warning',
+                'PROCESSING': 'info',
+                'COMPLETED': 'success',
+                'FAILED': 'danger',
+                'REFUNDED': 'dark'
+            }
+            color = status_colors.get(payment.status.name, 'secondary')
+            return Markup(f'<span class="badge bg-{color}">{payment.status.value.title()}</span>')
+        return Markup('<span class="badge bg-light text-muted">No Payment</span>')
+    
+    column_formatters = {
+        'reference_number': _format_reference_link,
+        'investor': _format_investor_link,
+        'property': _format_property_link,
+        'amount': _format_amount,
+        'status': _format_status_badge,
+        'payment_status': _format_payment_status
+    }
     
     @action('confirm_payment', 'Confirm Payment', 'Confirm payment for selected investments?')
     def action_confirm_payment(self, ids):
@@ -410,8 +484,54 @@ class InvestmentAdminView(SecureModelView):
 
 
 class PaymentAdminView(SecureModelView):
-    column_list = ['investment', 'amount', 'status', 'payment_method', 'created_at', 'processed_at']
+    column_list = ['investment', 'investor', 'amount', 'currency', 'status', 'payment_method', 'created_at', 'processed_at']
     column_filters = ['status', 'payment_method', 'created_at']
+    column_labels = {
+        'processed_at': 'Processed'
+    }
+    
+    def _format_investment_link(view, context, model, name):
+        if model.investment:
+            return Markup(f'<a href="{url_for("investment.details_view", id=model.investment.id)}">{model.investment.reference_number}</a>')
+        return "N/A"
+    
+    def _format_investor(view, context, model, name):
+        if model.investment and model.investment.investor:
+            investor = model.investment.investor
+            return Markup(f'<a href="{url_for("user.details_view", id=investor.id)}">{investor.full_name}</a>')
+        return "N/A"
+    
+    def _format_amount(view, context, model, name):
+        amount = model.amount or 0
+        currency = model.currency or 'USD'
+        symbol = {'USD': '$', 'EUR': '€', 'GBP': '£'}.get(currency, currency + ' ')
+        return Markup(f'<span class="fw-bold">{symbol}{amount:,.2f}</span>')
+    
+    def _format_status_badge(view, context, model, name):
+        status_colors = {
+            'PENDING': 'warning',
+            'PROCESSING': 'info',
+            'COMPLETED': 'success',
+            'FAILED': 'danger',
+            'REFUNDED': 'dark'
+        }
+        color = status_colors.get(model.status.name, 'secondary')
+        icon = {'COMPLETED': 'check-circle', 'FAILED': 'x-circle', 'PENDING': 'clock', 'PROCESSING': 'arrow-repeat', 'REFUNDED': 'arrow-counterclockwise'}.get(model.status.name, 'question-circle')
+        return Markup(f'<span class="badge bg-{color}"><i class="bi bi-{icon} me-1"></i>{model.status.value.title()}</span>')
+    
+    def _format_payment_method(view, context, model, name):
+        method = model.payment_method or 'Unknown'
+        icons = {'card': 'credit-card', 'bank_transfer': 'bank', 'wire': 'bank2', 'crypto': 'currency-bitcoin', 'stripe': 'stripe'}
+        icon = icons.get(method.lower(), 'cash')
+        return Markup(f'<i class="bi bi-{icon} me-1"></i>{method.replace("_", " ").title()}')
+    
+    column_formatters = {
+        'investment': _format_investment_link,
+        'investor': _format_investor,
+        'amount': _format_amount,
+        'status': _format_status_badge,
+        'payment_method': _format_payment_method
+    }
     
     @action('mark_completed', 'Mark Completed', 'Mark selected payments as completed?')
     def action_mark_completed(self, ids):
@@ -617,6 +737,171 @@ class JournalEntryAdminView(SecureModelView):
             flash(f'Error: {str(e)}', 'danger')
 
 
+class FileAttachmentAdminView(SecureModelView):
+    column_list = ['original_filename', 'attachment_type', 'file_size', 'mime_type', 'uploaded_by_user', 'created_at']
+    column_searchable_list = ['original_filename', 'description']
+    column_filters = ['attachment_type', 'mime_type', 'created_at']
+    form_excluded_columns = ['uploaded_by']
+    
+    def _format_file_size(view, context, model, name):
+        if model.file_size:
+            if model.file_size < 1024:
+                return f"{model.file_size} B"
+            elif model.file_size < 1024 * 1024:
+                return f"{model.file_size / 1024:.1f} KB"
+            else:
+                return f"{model.file_size / (1024 * 1024):.1f} MB"
+        return "N/A"
+    
+    def _format_file_link(view, context, model, name):
+        if model.file_url:
+            icon = 'bi-file-earmark'
+            ext = model.file_extension
+            if ext in ['jpg', 'jpeg', 'png', 'gif', 'webp']:
+                icon = 'bi-file-image'
+            elif ext == 'pdf':
+                icon = 'bi-file-pdf'
+            elif ext in ['doc', 'docx']:
+                icon = 'bi-file-word'
+            elif ext in ['xls', 'xlsx']:
+                icon = 'bi-file-excel'
+            return Markup(f'<a href="{model.file_url}" target="_blank"><i class="bi {icon} me-1"></i>{model.original_filename}</a>')
+        return model.original_filename or "N/A"
+    
+    column_formatters = {
+        'file_size': _format_file_size,
+        'original_filename': _format_file_link
+    }
+    
+    @action('delete_files', 'Delete Selected Files', 'Are you sure you want to permanently delete these files?')
+    def action_delete_files(self, ids):
+        try:
+            count = FileAttachment.query.filter(FileAttachment.id.in_(ids)).delete(synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} files deleted.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+
+
+class ESignatureRequestAdminView(SecureModelView):
+    column_list = ['signer', 'status', 'provider', 'document', 'investment', 'sent_at', 'signed_at', 'reminder_count', 'created_at']
+    column_searchable_list = ['provider_envelope_id']
+    column_filters = ['status', 'provider', 'sent_at', 'signed_at']
+    form_excluded_columns = ['created_by']
+    column_labels = {
+        'reminder_count': 'Reminders'
+    }
+    
+    def _format_signer_link(view, context, model, name):
+        if model.signer:
+            return Markup(f'<a href="{url_for("user.details_view", id=model.signer.id)}">{model.signer.full_name}</a>')
+        return "N/A"
+    
+    def _format_status(view, context, model, name):
+        status_config = {
+            'draft': {'color': 'secondary', 'icon': 'file-earmark'},
+            'sent': {'color': 'info', 'icon': 'send'},
+            'viewed': {'color': 'primary', 'icon': 'eye'},
+            'signed': {'color': 'success', 'icon': 'check-circle'},
+            'declined': {'color': 'danger', 'icon': 'x-circle'},
+            'expired': {'color': 'warning', 'icon': 'clock-history'}
+        }
+        config = status_config.get(model.status.value, {'color': 'secondary', 'icon': 'question'})
+        return Markup(f'<span class="badge bg-{config["color"]}"><i class="bi bi-{config["icon"]} me-1"></i>{model.status.value.title()}</span>')
+    
+    def _format_investment_link(view, context, model, name):
+        if model.investment:
+            return Markup(f'<a href="{url_for("investment.details_view", id=model.investment.id)}">{model.investment.reference_number}</a>')
+        return "-"
+    
+    def _format_document_link(view, context, model, name):
+        if model.document:
+            return Markup(f'<a href="{model.document.file_url}" target="_blank"><i class="bi bi-file-pdf me-1"></i>{model.document.name[:25]}...</a>' if len(model.document.name) > 25 else f'<a href="{model.document.file_url}" target="_blank"><i class="bi bi-file-pdf me-1"></i>{model.document.name}</a>')
+        return "-"
+    
+    def _format_reminders(view, context, model, name):
+        count = model.reminder_count or 0
+        if count == 0:
+            return Markup('<span class="text-muted">-</span>')
+        return Markup(f'<span class="badge bg-secondary">{count}</span>')
+    
+    column_formatters = {
+        'signer': _format_signer_link,
+        'status': _format_status,
+        'investment': _format_investment_link,
+        'document': _format_document_link,
+        'reminder_count': _format_reminders
+    }
+    
+    @action('send', 'Send for Signature', 'Send selected requests for signature?')
+    def action_send(self, ids):
+        try:
+            count = 0
+            for esign in ESignatureRequest.query.filter(
+                ESignatureRequest.id.in_(ids),
+                ESignatureRequest.status == ESignatureStatus.DRAFT
+            ).all():
+                esign.status = ESignatureStatus.SENT
+                esign.sent_at = datetime.utcnow()
+                count += 1
+            db.session.commit()
+            flash(f'{count} signature requests sent.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('mark_signed', 'Mark as Signed', 'Mark selected requests as signed?')
+    def action_mark_signed(self, ids):
+        try:
+            count = 0
+            for esign in ESignatureRequest.query.filter(
+                ESignatureRequest.id.in_(ids),
+                ESignatureRequest.status.in_([ESignatureStatus.SENT, ESignatureStatus.VIEWED])
+            ).all():
+                esign.status = ESignatureStatus.SIGNED
+                esign.signed_at = datetime.utcnow()
+                if esign.investment:
+                    esign.investment.status = InvestmentStatus.CONTRACT_SIGNED
+                    esign.investment.contract_signed_at = datetime.utcnow()
+                count += 1
+            db.session.commit()
+            flash(f'{count} signature requests marked as signed.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('send_reminder', 'Send Reminder', 'Send reminder for selected pending requests?')
+    def action_send_reminder(self, ids):
+        try:
+            count = 0
+            for esign in ESignatureRequest.query.filter(
+                ESignatureRequest.id.in_(ids),
+                ESignatureRequest.status.in_([ESignatureStatus.SENT, ESignatureStatus.VIEWED])
+            ).all():
+                esign.reminder_count = (esign.reminder_count or 0) + 1
+                esign.last_reminder_at = datetime.utcnow()
+                count += 1
+            db.session.commit()
+            flash(f'Reminder sent for {count} requests.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+    
+    @action('mark_expired', 'Mark as Expired', 'Mark selected requests as expired?')
+    def action_mark_expired(self, ids):
+        try:
+            count = ESignatureRequest.query.filter(
+                ESignatureRequest.id.in_(ids),
+                ESignatureRequest.status.in_([ESignatureStatus.SENT, ESignatureStatus.VIEWED])
+            ).update({'status': ESignatureStatus.EXPIRED}, synchronize_session=False)
+            db.session.commit()
+            flash(f'{count} requests marked as expired.', 'success')
+        except Exception as e:
+            db.session.rollback()
+            flash(f'Error: {str(e)}', 'danger')
+
+
 admin = Admin(app, name='PACT Admin', index_view=SecureAdminIndexView())
 admin.add_view(UserAdminView(User, db.session, name='Users', category='User Management'))
 admin.add_view(KYCAdminView(KYC, db.session, name='KYC Applications', category='User Management'))
@@ -631,6 +916,9 @@ admin.add_view(ShareholderAdminView(Shareholder, db.session, name='Shareholders'
 admin.add_view(DistributionAdminView(Distribution, db.session, name='Distributions', category='SPV Management'))
 admin.add_view(AccountAdminView(Account, db.session, name='Accounts', category='Accounting'))
 admin.add_view(JournalEntryAdminView(JournalEntry, db.session, name='Journal Entries', category='Accounting'))
+admin.add_view(FileAttachmentAdminView(FileAttachment, db.session, name='File Manager', category='Documents'))
+admin.add_view(ESignatureRequestAdminView(ESignatureRequest, db.session, name='E-Signature Requests', category='Legal'))
+
 class FeesConfigAdminView(SecureModelView):
     column_list = ['fee_type', 'rate', 'is_percentage', 'description', 'is_active', 'effective_date']
     column_filters = ['fee_type', 'is_active', 'effective_date']
@@ -2772,6 +3060,285 @@ def view_public_page(slug):
 
 
 from flask import send_from_directory
+
+
+@app.route('/api/file-attachments/upload', methods=['POST'])
+@admin_required
+def api_upload_file_attachment():
+    """Upload a file and create a FileAttachment record"""
+    if 'file' not in request.files:
+        return jsonify({'error': 'No file provided'}), 400
+    
+    file = request.files['file']
+    if file.filename == '':
+        return jsonify({'error': 'No file selected'}), 400
+    
+    attachment_type = request.form.get('attachment_type', 'general')
+    entity_type = request.form.get('entity_type')
+    entity_id = request.form.get('entity_id')
+    description = request.form.get('description', '')
+    
+    if file:
+        original_filename = file.filename
+        filename = secure_filename(original_filename)
+        unique_filename = f"{secrets.token_hex(8)}_{filename}"
+        file_path = os.path.join(app.config.get('UPLOAD_FOLDER', 'static/uploads'), unique_filename)
+        
+        os.makedirs(os.path.dirname(file_path) if os.path.dirname(file_path) else 'static/uploads', exist_ok=True)
+        file.save(file_path)
+        
+        file_size = os.path.getsize(file_path)
+        mime_type = file.content_type or 'application/octet-stream'
+        
+        file_url = url_for('serve_upload', filename=unique_filename, _external=True)
+        
+        try:
+            att_type = FileAttachmentType(attachment_type)
+        except ValueError:
+            att_type = FileAttachmentType.GENERAL
+        
+        current_user = get_current_user()
+        
+        attachment = FileAttachment(
+            original_filename=original_filename,
+            stored_filename=unique_filename,
+            file_url=file_url,
+            file_size=file_size,
+            mime_type=mime_type,
+            attachment_type=att_type,
+            entity_type=entity_type,
+            entity_id=uuid.UUID(entity_id) if entity_id else None,
+            description=description,
+            uploaded_by=current_user.id if current_user else None
+        )
+        db.session.add(attachment)
+        db.session.commit()
+        
+        return jsonify({
+            'success': True,
+            'attachment': {
+                'id': str(attachment.id),
+                'filename': attachment.original_filename,
+                'url': attachment.file_url,
+                'size': attachment.file_size,
+                'type': attachment.attachment_type.value
+            }
+        })
+    
+    return jsonify({'error': 'Upload failed'}), 500
+
+
+@app.route('/api/file-attachments', methods=['GET'])
+@admin_required
+def api_list_file_attachments():
+    """List file attachments with optional filtering"""
+    entity_type = request.args.get('entity_type')
+    entity_id = request.args.get('entity_id')
+    attachment_type = request.args.get('attachment_type')
+    
+    query = FileAttachment.query
+    
+    if entity_type:
+        query = query.filter(FileAttachment.entity_type == entity_type)
+    if entity_id:
+        query = query.filter(FileAttachment.entity_id == uuid.UUID(entity_id))
+    if attachment_type:
+        query = query.filter(FileAttachment.attachment_type == FileAttachmentType(attachment_type))
+    
+    attachments = query.order_by(FileAttachment.created_at.desc()).limit(100).all()
+    
+    return jsonify([{
+        'id': str(a.id),
+        'filename': a.original_filename,
+        'url': a.file_url,
+        'size': a.file_size,
+        'type': a.attachment_type.value,
+        'mime_type': a.mime_type,
+        'created_at': a.created_at.isoformat() if a.created_at else None
+    } for a in attachments])
+
+
+@app.route('/api/file-attachments/<attachment_id>', methods=['DELETE'])
+@admin_required
+def api_delete_file_attachment(attachment_id):
+    """Delete a file attachment"""
+    attachment = db.session.get(FileAttachment, uuid.UUID(attachment_id))
+    if not attachment:
+        return jsonify({'error': 'Attachment not found'}), 404
+    
+    if attachment.stored_filename:
+        file_path = os.path.join(app.config.get('UPLOAD_FOLDER', 'static/uploads'), attachment.stored_filename)
+        if os.path.exists(file_path):
+            os.remove(file_path)
+    
+    db.session.delete(attachment)
+    db.session.commit()
+    
+    return jsonify({'success': True})
+
+
+@app.route('/api/contracts/generate/<investment_id>', methods=['POST'])
+@admin_required
+def api_generate_contract(investment_id):
+    """Generate a contract for an investment using a template"""
+    investment = db.session.get(Investment, uuid.UUID(investment_id))
+    if not investment:
+        return jsonify({'error': 'Investment not found'}), 404
+    
+    template = ContractTemplate.query.filter_by(
+        property_id=investment.property_id,
+        is_default=True,
+        is_active=True
+    ).first()
+    
+    if not template:
+        template = ContractTemplate.query.filter_by(
+            is_default=True,
+            is_active=True
+        ).first()
+    
+    if not template:
+        return jsonify({'error': 'No active contract template found'}), 400
+    
+    variables = {
+        'investor_name': investment.investor.full_name,
+        'investor_email': investment.investor.email,
+        'property_title': investment.property.title,
+        'property_address': investment.property.address or '',
+        'investment_amount': f"${investment.amount:,.2f}",
+        'tickets_purchased': investment.tickets_purchased,
+        'reference_number': investment.reference_number,
+        'date': datetime.utcnow().strftime('%B %d, %Y'),
+        'ticket_price': f"${investment.property.ticket_price:,.2f}" if investment.property.ticket_price else 'N/A',
+    }
+    
+    contract_content = template.template_content or ''
+    for key, value in variables.items():
+        contract_content = contract_content.replace(f'{{{{{key}}}}}', str(value))
+    
+    doc = Document(
+        user_id=investment.investor_id,
+        property_id=investment.property_id,
+        name=f"Investment Contract - {investment.reference_number}",
+        description=f"Generated from template: {template.name}",
+        document_type=DocumentType.CONTRACT,
+        file_url=template.template_file_url or '/static/contracts/placeholder.pdf',
+        document_metadata={'template_id': str(template.id), 'variables': variables, 'content': contract_content}
+    )
+    db.session.add(doc)
+    db.session.flush()
+    
+    investment.contract_id = doc.id
+    investment.status = InvestmentStatus.CONTRACT_SENT
+    
+    esign_request = ESignatureRequest(
+        signer_id=investment.investor_id,
+        document_id=doc.id,
+        investment_id=investment.id,
+        status=ESignatureStatus.DRAFT,
+        provider='internal',
+        expires_at=datetime.utcnow() + timedelta(days=30),
+        created_by=session.get('user_id')
+    )
+    db.session.add(esign_request)
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True,
+        'document_id': str(doc.id),
+        'esign_request_id': str(esign_request.id),
+        'contract': {
+            'id': str(doc.id),
+            'name': doc.name,
+            'file_url': doc.file_url,
+            'type': doc.document_type.value
+        },
+        'esign_request': {
+            'id': str(esign_request.id),
+            'status': esign_request.status.value,
+            'expires_at': esign_request.expires_at.isoformat() if esign_request.expires_at else None
+        },
+        'message': 'Contract generated successfully'
+    })
+
+
+@app.route('/api/contracts/send/<esign_id>', methods=['POST'])
+@admin_required
+def api_send_contract(esign_id):
+    """Send an e-signature request to the signer"""
+    esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
+    if not esign:
+        return jsonify({'error': 'E-signature request not found'}), 404
+    
+    if esign.status != ESignatureStatus.DRAFT:
+        return jsonify({'error': 'Contract has already been sent'}), 400
+    
+    esign.status = ESignatureStatus.SENT
+    esign.sent_at = datetime.utcnow()
+    
+    if esign.investment:
+        esign.investment.status = InvestmentStatus.CONTRACT_SENT
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True,
+        'message': 'Contract sent to signer'
+    })
+
+
+@app.route('/api/contracts/sign/<esign_id>', methods=['POST'])
+@admin_required
+def api_mark_contract_signed(esign_id):
+    """Mark a contract as signed (for manual/internal signing)"""
+    esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
+    if not esign:
+        return jsonify({'error': 'E-signature request not found'}), 404
+    
+    if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
+        return jsonify({'error': 'Contract cannot be signed in current state'}), 400
+    
+    esign.status = ESignatureStatus.SIGNED
+    esign.signed_at = datetime.utcnow()
+    
+    if esign.document:
+        esign.document.is_signed = True
+        esign.document.signed_at = datetime.utcnow()
+    
+    if esign.investment:
+        esign.investment.status = InvestmentStatus.CONTRACT_SIGNED
+        esign.investment.contract_signed_at = datetime.utcnow()
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True,
+        'message': 'Contract marked as signed'
+    })
+
+
+@app.route('/api/contracts/reminder/<esign_id>', methods=['POST'])
+@admin_required
+def api_send_reminder(esign_id):
+    """Send a reminder for pending signature"""
+    esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
+    if not esign:
+        return jsonify({'error': 'E-signature request not found'}), 404
+    
+    if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
+        return jsonify({'error': 'Cannot send reminder for current status'}), 400
+    
+    esign.reminder_count = (esign.reminder_count or 0) + 1
+    esign.last_reminder_at = datetime.utcnow()
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True,
+        'reminder_count': esign.reminder_count,
+        'message': 'Reminder sent successfully'
+    })
 
 
 with app.app_context():

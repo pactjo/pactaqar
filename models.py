@@ -702,3 +702,107 @@ class PropertyDocument(db.Model):
     
     def __repr__(self):
         return f"<PropertyDocument {self.name}>"
+
+
+class FileAttachmentType(enum.Enum):
+    KYC_DOCUMENT = "kyc_document"
+    CONTRACT = "contract"
+    INVESTMENT_PROOF = "investment_proof"
+    PROPERTY_DOC = "property_doc"
+    TEMPLATE = "template"
+    LEGAL = "legal"
+    OTHER = "other"
+
+
+class FileAttachment(db.Model):
+    __tablename__ = 'file_attachments'
+    
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    filename = Column(String(255), nullable=False)
+    original_filename = Column(String(255), nullable=False)
+    file_path = Column(String(500), nullable=False)
+    file_url = Column(String(500), nullable=True)
+    file_type = Column(String(100), nullable=True)
+    mime_type = Column(String(100), nullable=True)
+    file_size = Column(Integer, nullable=True)
+    attachment_type = Column(Enum(FileAttachmentType), default=FileAttachmentType.OTHER)
+    entity_type = Column(String(50), nullable=True)
+    entity_id = Column(UUID(as_uuid=True), nullable=True)
+    description = Column(Text, nullable=True)
+    is_public = Column(Boolean, default=False)
+    uploaded_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
+    created_at = Column(DateTime, default=func.current_timestamp())
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp())
+    
+    uploader = relationship("User")
+    
+    @property
+    def is_image(self):
+        return self.mime_type and self.mime_type.startswith('image/')
+    
+    @property
+    def is_pdf(self):
+        return self.mime_type == 'application/pdf'
+    
+    @property
+    def is_document(self):
+        doc_types = ['application/pdf', 'application/msword', 
+                     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                     'application/vnd.ms-excel',
+                     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                     'text/plain']
+        return self.mime_type in doc_types
+    
+    @property
+    def file_extension(self):
+        if self.original_filename:
+            parts = self.original_filename.rsplit('.', 1)
+            return parts[-1].lower() if len(parts) > 1 else ''
+        return ''
+    
+    def __repr__(self):
+        return f"<FileAttachment {self.original_filename}>"
+
+
+class ESignatureStatus(enum.Enum):
+    DRAFT = "draft"
+    SENT = "sent"
+    VIEWED = "viewed"
+    SIGNED = "signed"
+    DECLINED = "declined"
+    EXPIRED = "expired"
+
+
+class ESignatureRequest(db.Model):
+    __tablename__ = 'esignature_requests'
+    
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    document_id = Column(UUID(as_uuid=True), ForeignKey('documents.id'), nullable=True)
+    contract_template_id = Column(UUID(as_uuid=True), ForeignKey('contract_templates.id'), nullable=True)
+    investment_id = Column(UUID(as_uuid=True), ForeignKey('investments.id'), nullable=True)
+    user_id = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=False)
+    status = Column(Enum(ESignatureStatus), default=ESignatureStatus.DRAFT)
+    provider = Column(String(50), default='manual')
+    provider_envelope_id = Column(String(255), nullable=True)
+    provider_document_id = Column(String(255), nullable=True)
+    signing_url = Column(String(500), nullable=True)
+    signed_document_url = Column(String(500), nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    viewed_at = Column(DateTime, nullable=True)
+    signed_at = Column(DateTime, nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    reminder_count = Column(Integer, default=0)
+    last_reminder_at = Column(DateTime, nullable=True)
+    esign_metadata = Column(JSONB, nullable=True)
+    created_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
+    created_at = Column(DateTime, default=func.current_timestamp())
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp())
+    
+    document = relationship("Document", foreign_keys=[document_id])
+    template = relationship("ContractTemplate")
+    investment = relationship("Investment")
+    signer = relationship("User", foreign_keys=[user_id])
+    creator = relationship("User", foreign_keys=[created_by])
+    
+    def __repr__(self):
+        return f"<ESignatureRequest {self.id} - {self.status.value}>"

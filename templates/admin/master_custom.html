@@ -1,0 +1,148 @@
+{% extends 'admin/master.html' %}
+
+{% block head_css %}
+{{ super() }}
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="{{ url_for('static', filename='css/admin-custom.css') }}" rel="stylesheet">
+{% endblock %}
+
+{% block brand %}
+<a class="navbar-brand" href="{{ admin_view.admin.url }}">
+    <i class="bi bi-building me-2"></i>PACT Admin
+</a>
+{% endblock %}
+
+{% block access_icon %}
+<i class="bi bi-person-circle"></i>
+{% endblock %}
+
+{% block body %}
+<div class="container-fluid p-0">
+    <div class="row g-0">
+        <div class="col-auto admin-sidebar d-none d-lg-block" id="adminSidebar">
+            <nav class="py-3">
+                <div class="px-3 mb-3">
+                    <a href="{{ url_for('admin.index') }}" class="nav-link {% if request.endpoint == 'admin.index' %}active{% endif %}">
+                        <i class="bi bi-speedometer2"></i> Dashboard
+                    </a>
+                </div>
+                
+                <div class="nav-category">User Management</div>
+                <a href="{{ url_for('user.index_view') }}" class="nav-link {% if 'user' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-people"></i> Users
+                </a>
+                <a href="{{ url_for('kyc.index_view') }}" class="nav-link {% if 'kyc' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-person-check"></i> KYC Applications
+                </a>
+                
+                <div class="nav-category">Property Management</div>
+                <a href="{{ url_for('property.index_view') }}" class="nav-link {% if 'property' in request.endpoint and 'propertydocument' not in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-building"></i> Properties
+                </a>
+                <a href="{{ url_for('spv.index_view') }}" class="nav-link {% if 'spv' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-diagram-3"></i> SPVs
+                </a>
+                <a href="{{ url_for('contracttemplate.index_view') }}" class="nav-link {% if 'contracttemplate' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-file-earmark-text"></i> Contract Templates
+                </a>
+                
+                <div class="nav-category">Transactions</div>
+                <a href="{{ url_for('investment.index_view') }}" class="nav-link {% if 'investment' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-wallet2"></i> Investments
+                </a>
+                <a href="{{ url_for('payment.index_view') }}" class="nav-link {% if 'payment' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-credit-card"></i> Payments
+                </a>
+                <a href="{{ url_for('refund.index_view') }}" class="nav-link {% if 'refund' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-arrow-counterclockwise"></i> Refunds
+                </a>
+                
+                <div class="nav-category">Documents</div>
+                <a href="{{ url_for('document.index_view') }}" class="nav-link {% if 'document' in request.endpoint and 'propertydocument' not in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-folder"></i> Documents
+                </a>
+                <a href="{{ url_for('fileattachment.index_view') }}" class="nav-link {% if 'fileattachment' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-paperclip"></i> File Manager
+                </a>
+                
+                <div class="nav-category">SPV Management</div>
+                <a href="{{ url_for('shareholder.index_view') }}" class="nav-link {% if 'shareholder' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-people-fill"></i> Shareholders
+                </a>
+                <a href="{{ url_for('distribution.index_view') }}" class="nav-link {% if 'distribution' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-cash-stack"></i> Distributions
+                </a>
+                
+                <div class="nav-category">Legal & Contracts</div>
+                <a href="{{ url_for('contractagreement.index_view') }}" class="nav-link {% if 'contractagreement' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-file-earmark-ruled"></i> Agreements
+                </a>
+                <a href="{{ url_for('legalappendix.index_view') }}" class="nav-link {% if 'legalappendix' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-journal-text"></i> Legal Appendices
+                </a>
+                <a href="{{ url_for('esignaturerequest.index_view') }}" class="nav-link {% if 'esignature' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-pen"></i> E-Signatures
+                </a>
+                
+                <div class="nav-category">Accounting</div>
+                <a href="{{ url_for('account.index_view') }}" class="nav-link {% if 'account' in request.endpoint and 'contract' not in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-calculator"></i> Chart of Accounts
+                </a>
+                <a href="{{ url_for('journalentry.index_view') }}" class="nav-link {% if 'journalentry' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-journal-bookmark"></i> Journal Entries
+                </a>
+                
+                <div class="nav-category">Settings</div>
+                <a href="{{ url_for('feesconfig.index_view') }}" class="nav-link {% if 'feesconfig' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-percent"></i> Fee Configuration
+                </a>
+                <a href="{{ url_for('performancewaterfall.index_view') }}" class="nav-link {% if 'performancewaterfall' in request.endpoint %}active{% endif %}">
+                    <i class="bi bi-bar-chart"></i> Performance Tiers
+                </a>
+                <a href="{{ url_for('admin_pages') }}" class="nav-link">
+                    <i class="bi bi-brush"></i> Website Builder
+                </a>
+                
+                <div class="border-top my-3"></div>
+                <a href="{{ url_for('index') }}" class="nav-link text-muted" target="_blank">
+                    <i class="bi bi-box-arrow-up-right"></i> View Website
+                </a>
+            </nav>
+        </div>
+        
+        <div class="col admin-main-content">
+            {% block admin_content %}
+            {{ super() }}
+            {% endblock %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block tail_js %}
+{{ super() }}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
+    tooltipTriggerList.map(function (tooltipTriggerEl) {
+        return new bootstrap.Tooltip(tooltipTriggerEl);
+    });
+    
+    var sidebarToggle = document.getElementById('sidebarToggle');
+    var adminSidebar = document.getElementById('adminSidebar');
+    
+    if (sidebarToggle && adminSidebar) {
+        sidebarToggle.addEventListener('click', function() {
+            adminSidebar.classList.toggle('show');
+        });
+    }
+});
+
+function confirmAction(message, callback) {
+    if (confirm(message)) {
+        callback();
+    }
+}
+</script>
+{% endblock %}
