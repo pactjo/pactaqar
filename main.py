@@ -247,17 +247,54 @@ class SecureModelView(ModelView):
 
 
 class UserAdminView(SecureModelView):
-    column_list = ['email', 'first_name', 'last_name', 'role', 'is_active', 'created_at']
+    column_list = ['email', 'first_name', 'last_name', 'role', 'is_active', 'quick_actions', 'created_at']
     column_searchable_list = ['email', 'first_name', 'last_name']
     column_filters = ['role', 'is_active', 'created_at']
     form_excluded_columns = ['password_hash', 'investments', 'wallet', 'documents']
     can_view_details = True
     details_template = 'admin/user_detail.html'
+    column_labels = {'quick_actions': 'Quick Actions'}
     
     def _format_email_link(view, context, model, name):
         return Markup(f'<a href="{url_for("user.details_view", id=model.id)}">{model.email}</a>')
     
-    column_formatters = {'email': _format_email_link}
+    def _format_quick_actions(view, context, model, name):
+        kyc_status = 'Not Started'
+        kyc_badge_class = 'secondary'
+        if model.kyc:
+            kyc_status = model.kyc.status.value.replace('_', ' ').title()
+            if model.kyc.status.value == 'approved':
+                kyc_badge_class = 'success'
+            elif model.kyc.status.value in ['pending', 'submitted', 'under_review']:
+                kyc_badge_class = 'warning'
+            else:
+                kyc_badge_class = 'danger'
+        
+        investments_count = len(model.investments) if model.investments else 0
+        documents_count = len(model.documents) if model.documents else 0
+        
+        html = f'''
+        <div class="btn-group btn-group-sm" role="group">
+            <a href="{url_for('admin_user_profile', user_id=model.id)}" class="btn btn-outline-primary" title="Profile" data-bs-toggle="tooltip">
+                <i class="bi bi-person"></i>
+            </a>
+            <a href="{url_for('admin_user_kyc', user_id=model.id)}" class="btn btn-outline-{kyc_badge_class}" title="KYC: {kyc_status}" data-bs-toggle="tooltip">
+                <i class="bi bi-shield-check"></i>
+            </a>
+            <a href="{url_for('admin_user_investments', user_id=model.id)}" class="btn btn-outline-info" title="Investments ({investments_count})" data-bs-toggle="tooltip">
+                <i class="bi bi-wallet2"></i> <span class="badge bg-info">{investments_count}</span>
+            </a>
+            <a href="{url_for('admin_user_documents', user_id=model.id)}" class="btn btn-outline-secondary" title="Documents ({documents_count})" data-bs-toggle="tooltip">
+                <i class="bi bi-folder"></i> <span class="badge bg-secondary">{documents_count}</span>
+            </a>
+            <a href="{url_for('admin_user_wallet', user_id=model.id)}" class="btn btn-outline-success" title="Wallet" data-bs-toggle="tooltip">
+                <i class="bi bi-cash-stack"></i>
+            </a>
+        </div>
+        '''
+        return Markup(html)
+    
+    column_formatters = {'email': _format_email_link, 'quick_actions': _format_quick_actions}
     
     @action('activate', 'Activate Users', 'Are you sure you want to activate selected users?')
     def action_activate(self, ids):
@@ -466,7 +503,7 @@ class PropertyAdminView(SecureModelView):
 
 
 class InvestmentAdminView(SecureModelView):
-    column_list = ['reference_number', 'investor', 'property', 'amount', 'tickets_purchased', 'status', 'payment_status', 'created_at']
+    column_list = ['reference_number', 'investor', 'property', 'amount', 'tickets_purchased', 'status', 'payment_status', 'quick_actions', 'created_at']
     column_searchable_list = ['reference_number']
     column_filters = ['status', 'created_at']
     can_view_details = True
@@ -474,7 +511,8 @@ class InvestmentAdminView(SecureModelView):
     column_labels = {
         'reference_number': 'Reference #',
         'tickets_purchased': 'Tickets',
-        'payment_status': 'Payment'
+        'payment_status': 'Payment',
+        'quick_actions': 'Actions'
     }
     
     def _format_reference_link(view, context, model, name):
@@ -522,13 +560,30 @@ class InvestmentAdminView(SecureModelView):
             return Markup(f'<span class="badge bg-{color}">{payment.status.value.title()}</span>')
         return Markup('<span class="badge bg-light text-muted">No Payment</span>')
     
+    def _format_quick_actions(view, context, model, name):
+        html = f'''
+        <div class="btn-group btn-group-sm" role="group">
+            <a href="{url_for('investment.details_view', id=model.id)}" class="btn btn-outline-primary" title="View Details" data-bs-toggle="tooltip">
+                <i class="bi bi-eye"></i>
+            </a>
+            <a href="{url_for('admin_user_profile', user_id=model.investor_id)}" class="btn btn-outline-secondary" title="View Investor" data-bs-toggle="tooltip">
+                <i class="bi bi-person"></i>
+            </a>
+            <a href="{url_for('property.edit_view', id=model.property_id)}" class="btn btn-outline-info" title="View Property" data-bs-toggle="tooltip">
+                <i class="bi bi-building"></i>
+            </a>
+        </div>
+        '''
+        return Markup(html)
+    
     column_formatters = {
         'reference_number': _format_reference_link,
         'investor': _format_investor_link,
         'property': _format_property_link,
         'amount': _format_amount,
         'status': _format_status_badge,
-        'payment_status': _format_payment_status
+        'payment_status': _format_payment_status,
+        'quick_actions': _format_quick_actions
     }
     
     @action('confirm_payment', 'Confirm Payment', 'Confirm payment for selected investments?')
@@ -592,10 +647,11 @@ class InvestmentAdminView(SecureModelView):
 
 
 class PaymentAdminView(SecureModelView):
-    column_list = ['investment', 'investor', 'amount', 'currency', 'status', 'payment_method', 'created_at', 'processed_at']
+    column_list = ['investment', 'investor', 'amount', 'currency', 'status', 'payment_method', 'quick_actions', 'created_at']
     column_filters = ['status', 'payment_method', 'created_at']
     column_labels = {
-        'processed_at': 'Processed'
+        'processed_at': 'Processed',
+        'quick_actions': 'Actions'
     }
     
     def _format_investment_link(view, context, model, name):
@@ -633,12 +689,32 @@ class PaymentAdminView(SecureModelView):
         icon = icons.get(method.lower(), 'cash')
         return Markup(f'<i class="bi bi-{icon} me-1"></i>{method.replace("_", " ").title()}')
     
+    def _format_quick_actions(view, context, model, name):
+        actions_html = f'''
+        <div class="btn-group btn-group-sm" role="group">
+            <a href="{url_for('investment.details_view', id=model.investment_id)}" class="btn btn-outline-primary" title="View Investment" data-bs-toggle="tooltip">
+                <i class="bi bi-receipt"></i>
+            </a>'''
+        if model.investment and model.investment.investor:
+            actions_html += f'''
+            <a href="{url_for('admin_user_profile', user_id=model.investment.investor_id)}" class="btn btn-outline-secondary" title="View Investor" data-bs-toggle="tooltip">
+                <i class="bi bi-person"></i>
+            </a>'''
+        if model.receipt_url:
+            actions_html += f'''
+            <a href="{model.receipt_url}" target="_blank" class="btn btn-outline-success" title="View Receipt" data-bs-toggle="tooltip">
+                <i class="bi bi-file-text"></i>
+            </a>'''
+        actions_html += '</div>'
+        return Markup(actions_html)
+    
     column_formatters = {
         'investment': _format_investment_link,
         'investor': _format_investor,
         'amount': _format_amount,
         'status': _format_status_badge,
-        'payment_method': _format_payment_method
+        'payment_method': _format_payment_method,
+        'quick_actions': _format_quick_actions
     }
     
     @action('mark_completed', 'Mark Completed', 'Mark selected payments as completed?')
@@ -667,8 +743,59 @@ class PaymentAdminView(SecureModelView):
 
 
 class KYCAdminView(SecureModelView):
-    column_list = ['user', 'status', 'nationality', 'accredited_investor', 'submitted_at', 'reviewed_at']
+    column_list = ['user', 'user_email', 'status', 'nationality', 'id_type', 'accredited_investor', 'submitted_at', 'quick_actions']
     column_filters = ['status', 'accredited_investor', 'submitted_at']
+    can_view_details = True
+    column_labels = {
+        'user': 'Full Name',
+        'user_email': 'Email',
+        'quick_actions': 'Actions'
+    }
+    
+    def _format_user_link(view, context, model, name):
+        if model.user:
+            return Markup(f'<a href="{url_for("user.details_view", id=model.user.id)}" class="fw-bold">{model.user.full_name}</a>')
+        return "N/A"
+    
+    def _format_user_email(view, context, model, name):
+        if model.user:
+            return Markup(f'<a href="mailto:{model.user.email}">{model.user.email}</a>')
+        return "N/A"
+    
+    def _format_status_badge(view, context, model, name):
+        status_colors = {
+            'pending': 'secondary',
+            'submitted': 'warning',
+            'under_review': 'info',
+            'approved': 'success',
+            'rejected': 'danger',
+            'expired': 'dark'
+        }
+        color = status_colors.get(model.status.value, 'secondary')
+        return Markup(f'<span class="badge bg-{color}">{model.status.value.replace("_", " ").title()}</span>')
+    
+    def _format_quick_actions(view, context, model, name):
+        html = f'''
+        <div class="btn-group btn-group-sm" role="group">
+            <a href="{url_for('admin_user_kyc', user_id=model.user_id)}" class="btn btn-outline-primary" title="View Full KYC Details" data-bs-toggle="tooltip">
+                <i class="bi bi-eye"></i> Review
+            </a>
+            <a href="{url_for('admin_user_profile', user_id=model.user_id)}" class="btn btn-outline-secondary" title="View User Profile" data-bs-toggle="tooltip">
+                <i class="bi bi-person"></i>
+            </a>
+            <a href="{url_for('admin_user_documents', user_id=model.user_id)}" class="btn btn-outline-info" title="View Documents" data-bs-toggle="tooltip">
+                <i class="bi bi-folder"></i>
+            </a>
+        </div>
+        '''
+        return Markup(html)
+    
+    column_formatters = {
+        'user': _format_user_link,
+        'user_email': _format_user_email,
+        'status': _format_status_badge,
+        'quick_actions': _format_quick_actions
+    }
     
     @action('approve', 'Approve KYC', 'Approve KYC for selected users?')
     def action_approve(self, ids):
@@ -893,12 +1020,14 @@ class FileAttachmentAdminView(SecureModelView):
 
 
 class ESignatureRequestAdminView(SecureModelView):
-    column_list = ['signer', 'status', 'provider', 'document', 'investment', 'sent_at', 'signed_at', 'reminder_count', 'created_at']
+    column_list = ['signer', 'status', 'provider', 'document', 'investment', 'sent_at', 'quick_actions', 'signed_at']
     column_searchable_list = ['provider_envelope_id']
     column_filters = ['status', 'provider', 'sent_at', 'signed_at']
     form_excluded_columns = ['created_by']
+    can_view_details = True
     column_labels = {
-        'reminder_count': 'Reminders'
+        'reminder_count': 'Reminders',
+        'quick_actions': 'Actions'
     }
     
     def _format_signer_link(view, context, model, name):
@@ -934,12 +1063,48 @@ class ESignatureRequestAdminView(SecureModelView):
             return Markup('<span class="text-muted">-</span>')
         return Markup(f'<span class="badge bg-secondary">{count}</span>')
     
+    def _format_quick_actions(view, context, model, name):
+        actions_html = '<div class="btn-group btn-group-sm" role="group">'
+        
+        if model.status.value == 'draft':
+            actions_html += f'''
+            <button type="button" class="btn btn-outline-primary" title="Send for Signature" data-bs-toggle="tooltip"
+                    onclick="if(confirm('Send this document for signature?')) {{ fetch('/api/esign/{model.id}/send', {{method: 'POST'}}).then(() => location.reload()) }}">
+                <i class="bi bi-send"></i>
+            </button>'''
+        elif model.status.value in ['sent', 'viewed']:
+            actions_html += f'''
+            <button type="button" class="btn btn-outline-success" title="Mark as Signed" data-bs-toggle="tooltip"
+                    onclick="if(confirm('Mark this as signed?')) {{ fetch('/api/esign/{model.id}/mark-signed', {{method: 'POST'}}).then(() => location.reload()) }}">
+                <i class="bi bi-check-lg"></i>
+            </button>
+            <button type="button" class="btn btn-outline-warning" title="Send Reminder" data-bs-toggle="tooltip"
+                    onclick="fetch('/api/esign/{model.id}/remind', {{method: 'POST'}}).then(() => location.reload())">
+                <i class="bi bi-bell"></i>
+            </button>'''
+        
+        if model.document and model.document.file_url:
+            actions_html += f'''
+            <a href="{model.document.file_url}" target="_blank" class="btn btn-outline-info" title="View Document" data-bs-toggle="tooltip">
+                <i class="bi bi-file-pdf"></i>
+            </a>'''
+        
+        if model.signer_id:
+            actions_html += f'''
+            <a href="{url_for('admin_user_profile', user_id=model.signer_id)}" class="btn btn-outline-secondary" title="View Signer" data-bs-toggle="tooltip">
+                <i class="bi bi-person"></i>
+            </a>'''
+        
+        actions_html += '</div>'
+        return Markup(actions_html)
+    
     column_formatters = {
         'signer': _format_signer_link,
         'status': _format_status,
         'investment': _format_investment_link,
         'document': _format_document_link,
-        'reminder_count': _format_reminders
+        'reminder_count': _format_reminders,
+        'quick_actions': _format_quick_actions
     }
     
     @action('send', 'Send for Signature', 'Send selected requests for signature?')
@@ -2231,6 +2396,88 @@ def api_reject_kyc(kyc_id):
     
     logger.info(f"KYC rejected: KYC ID {kyc_id}, User ID: {kyc.user_id}, Reason: {kyc.rejection_reason}")
     return jsonify({'success': True})
+
+
+@app.route('/api/esign/<esign_id>/send', methods=['POST'])
+@admin_required
+def api_esign_send(esign_id):
+    esign = db.session.get(ESignatureRequest, esign_id)
+    if not esign:
+        return jsonify({'error': 'E-Signature request not found'}), 404
+    
+    if esign.status != ESignatureStatus.DRAFT:
+        return jsonify({'error': 'Can only send draft requests'}), 400
+    
+    esign.status = ESignatureStatus.SENT
+    esign.sent_at = datetime.utcnow()
+    
+    notification = Notification(
+        user_id=esign.signer_id,
+        title='Document Ready for Signature',
+        message='A document is waiting for your signature. Please review and sign.',
+        notification_type='esignature'
+    )
+    db.session.add(notification)
+    db.session.commit()
+    
+    logger.info(f"E-Signature request {esign_id} sent for signature")
+    return jsonify({'success': True})
+
+
+@app.route('/api/esign/<esign_id>/mark-signed', methods=['POST'])
+@admin_required
+def api_esign_mark_signed(esign_id):
+    esign = db.session.get(ESignatureRequest, esign_id)
+    if not esign:
+        return jsonify({'error': 'E-Signature request not found'}), 404
+    
+    if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
+        return jsonify({'error': 'Can only mark sent/viewed requests as signed'}), 400
+    
+    esign.status = ESignatureStatus.SIGNED
+    esign.signed_at = datetime.utcnow()
+    
+    if esign.investment:
+        esign.investment.status = InvestmentStatus.CONTRACT_SIGNED
+        esign.investment.contract_signed_at = datetime.utcnow()
+    
+    notification = Notification(
+        user_id=esign.signer_id,
+        title='Document Signed',
+        message='Your signature has been recorded. Thank you!',
+        notification_type='esignature'
+    )
+    db.session.add(notification)
+    db.session.commit()
+    
+    logger.info(f"E-Signature request {esign_id} marked as signed")
+    return jsonify({'success': True})
+
+
+@app.route('/api/esign/<esign_id>/remind', methods=['POST'])
+@admin_required
+def api_esign_remind(esign_id):
+    esign = db.session.get(ESignatureRequest, esign_id)
+    if not esign:
+        return jsonify({'error': 'E-Signature request not found'}), 404
+    
+    if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
+        return jsonify({'error': 'Can only send reminders for pending requests'}), 400
+    
+    esign.reminder_count = (esign.reminder_count or 0) + 1
+    esign.last_reminder_at = datetime.utcnow()
+    
+    notification = Notification(
+        user_id=esign.signer_id,
+        title='Signature Reminder',
+        message='Reminder: A document is waiting for your signature. Please review and sign.',
+        notification_type='esignature'
+    )
+    db.session.add(notification)
+    db.session.commit()
+    
+    logger.info(f"Reminder sent for E-Signature request {esign_id}")
+    return jsonify({'success': True, 'reminder_count': esign.reminder_count})
 
 
 @app.route('/admin/user/<user_id>/profile')

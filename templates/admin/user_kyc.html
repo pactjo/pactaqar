@@ -159,13 +159,14 @@
                             {% if kyc.id_document_url %}
                             <div class="mt-2">
                                 {% if kyc.id_document_url.endswith(('.jpg', '.jpeg', '.png', '.gif')) %}
-                                <img src="{{ kyc.id_document_url }}" class="img-thumbnail mb-2" style="max-height: 150px;">
+                                <img src="{{ kyc.id_document_url }}" class="img-thumbnail mb-2 doc-preview-thumb" style="max-height: 150px; cursor: pointer;" 
+                                     data-preview-doc="{{ kyc.id_document_url }}" data-filename="ID Document">
                                 {% elif kyc.id_document_url.endswith('.pdf') %}
                                 <iframe src="{{ kyc.id_document_url }}" width="100%" height="150" class="border rounded mb-2"></iframe>
                                 {% endif %}
-                                <a href="{{ kyc.id_document_url }}" target="_blank" class="btn btn-sm btn-outline-primary">
+                                <button type="button" class="btn btn-sm btn-outline-primary" data-preview-doc="{{ kyc.id_document_url }}" data-filename="ID Document">
                                     <i class="bi bi-eye me-1"></i>View Full
-                                </a>
+                                </button>
                             </div>
                             {% else %}
                             <p class="text-muted">Not uploaded</p>
@@ -181,13 +182,14 @@
                             {% if kyc.proof_of_address_url %}
                             <div class="mt-2">
                                 {% if kyc.proof_of_address_url.endswith(('.jpg', '.jpeg', '.png', '.gif')) %}
-                                <img src="{{ kyc.proof_of_address_url }}" class="img-thumbnail mb-2" style="max-height: 150px;">
+                                <img src="{{ kyc.proof_of_address_url }}" class="img-thumbnail mb-2 doc-preview-thumb" style="max-height: 150px; cursor: pointer;"
+                                     data-preview-doc="{{ kyc.proof_of_address_url }}" data-filename="Proof of Address">
                                 {% elif kyc.proof_of_address_url.endswith('.pdf') %}
                                 <iframe src="{{ kyc.proof_of_address_url }}" width="100%" height="150" class="border rounded mb-2"></iframe>
                                 {% endif %}
-                                <a href="{{ kyc.proof_of_address_url }}" target="_blank" class="btn btn-sm btn-outline-success">
+                                <button type="button" class="btn btn-sm btn-outline-success" data-preview-doc="{{ kyc.proof_of_address_url }}" data-filename="Proof of Address">
                                     <i class="bi bi-eye me-1"></i>View Full
-                                </a>
+                                </button>
                             </div>
                             {% else %}
                             <p class="text-muted">Not uploaded</p>
@@ -202,10 +204,11 @@
                             <h6 class="mt-2">Selfie</h6>
                             {% if kyc.selfie_url %}
                             <div class="mt-2">
-                                <img src="{{ kyc.selfie_url }}" class="img-thumbnail mb-2" style="max-height: 150px;">
-                                <a href="{{ kyc.selfie_url }}" target="_blank" class="btn btn-sm btn-outline-info">
+                                <img src="{{ kyc.selfie_url }}" class="img-thumbnail mb-2 doc-preview-thumb" style="max-height: 150px; cursor: pointer;"
+                                     data-preview-doc="{{ kyc.selfie_url }}" data-filename="Selfie">
+                                <button type="button" class="btn btn-sm btn-outline-info" data-preview-doc="{{ kyc.selfie_url }}" data-filename="Selfie">
                                     <i class="bi bi-eye me-1"></i>View Full
-                                </a>
+                                </button>
                             </div>
                             {% else %}
                             <p class="text-muted">Not uploaded</p>
@@ -338,4 +341,14 @@
         </a>
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+{{ super() }}
+<script src="{{ url_for('static', filename='js/file-manager.js') }}"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const previewModal = new DocumentPreviewModal();
+});
+</script>
 {% endblock %}
