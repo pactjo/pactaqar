@@ -24,6 +24,23 @@
                 </a>
             </div>
         </div>
+        <div class="btn-group mt-3" role="group">
+            <a href="{{ url_for('admin_user_profile', user_id=model.id) }}" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-person me-1"></i>Profile
+            </a>
+            <a href="{{ url_for('admin_user_kyc', user_id=model.id) }}" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-shield-check me-1"></i>KYC
+            </a>
+            <a href="{{ url_for('admin_user_investments', user_id=model.id) }}" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-wallet2 me-1"></i>Investments
+            </a>
+            <a href="{{ url_for('admin_user_documents', user_id=model.id) }}" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-folder me-1"></i>Documents
+            </a>
+            <a href="{{ url_for('admin_user_wallet', user_id=model.id) }}" class="btn btn-outline-primary btn-sm">
+                <i class="bi bi-cash-stack me-1"></i>Wallet
+            </a>
+        </div>
     </div>
     
     <div class="card-body">
