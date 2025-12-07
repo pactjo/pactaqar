@@ -1,0 +1,55 @@
+{% extends 'admin/model/edit.html' %}
+
+{% block tail_js %}
+{{ super() }}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    var form = document.querySelector('form');
+    var formActions = document.querySelector('.form-group:last-child, .admin-form-actions');
+    
+    if (!formActions) {
+        formActions = document.querySelector('.form-actions');
+    }
+    
+    if (formActions) {
+        var publishBtn = document.createElement('button');
+        publishBtn.type = 'submit';
+        publishBtn.name = 'action';
+        publishBtn.value = 'save_and_publish';
+        publishBtn.className = 'btn btn-success';
+        publishBtn.innerHTML = '<i class="fa fa-globe"></i> Publish';
+        publishBtn.style.marginLeft = '10px';
+        
+        var cancelLink = formActions.querySelector('a.btn-danger, a[href*="admin"]');
+        if (cancelLink) {
+            cancelLink.parentNode.insertBefore(publishBtn, cancelLink);
+        } else {
+            var lastBtn = formActions.querySelector('input[type="submit"]:last-child, button[type="submit"]:last-child');
+            if (lastBtn) {
+                lastBtn.parentNode.appendChild(publishBtn);
+            } else {
+                formActions.appendChild(publishBtn);
+            }
+        }
+    }
+    
+    if (form) {
+        form.addEventListener('submit', function(e) {
+            var clickedBtn = document.activeElement;
+            if (clickedBtn && clickedBtn.value === 'save_and_publish') {
+                var input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = 'publish_after_save';
+                input.value = 'true';
+                form.appendChild(input);
+            }
+        });
+    }
+});
+</script>
+
+<style>
+.btn-success { background-color: #28a745; border-color: #28a745; color: white; }
+.btn-success:hover { background-color: #218838; border-color: #1e7e34; }
+</style>
+{% endblock %}

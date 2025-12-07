@@ -600,3 +600,105 @@ class SiteSettings(db.Model):
     
     def __repr__(self):
         return f"<SiteSettings {self.key}>"
+
+
+class PerformanceWaterfall(db.Model):
+    __tablename__ = 'performance_waterfall'
+    
+    id = Column(Integer, primary_key=True)
+    tier_name = Column(String(100), nullable=False)
+    tier_order = Column(Integer, nullable=False)
+    irr_min = Column(Numeric(5, 2), nullable=True)
+    irr_max = Column(Numeric(5, 2), nullable=True)
+    investor_share = Column(Numeric(5, 2), nullable=False)
+    pact_share = Column(Numeric(5, 2), nullable=False)
+    description = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=func.current_timestamp())
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp())
+    
+    def __repr__(self):
+        return f"<PerformanceWaterfall {self.tier_name}>"
+
+
+class ContractAgreementType(enum.Enum):
+    PACT_DEVELOPER = "pact_developer"
+    PACT_INVESTOR = "pact_investor"
+    INVESTOR_DEVELOPER = "investor_developer"
+
+
+class ContractAgreement(db.Model):
+    __tablename__ = 'contract_agreements'
+    
+    id = Column(Integer, primary_key=True)
+    agreement_type = Column(Enum(ContractAgreementType), nullable=False)
+    name = Column(String(255), nullable=False)
+    version = Column(String(20), default='1.0')
+    sections = Column(JSONB, nullable=True)
+    covenants = Column(JSONB, nullable=True)
+    template_content = Column(Text, nullable=True)
+    template_file_url = Column(String(500), nullable=True)
+    is_active = Column(Boolean, default=True)
+    effective_date = Column(Date, nullable=True)
+    created_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
+    created_at = Column(DateTime, default=func.current_timestamp())
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp())
+    
+    creator = relationship("User")
+    
+    def __repr__(self):
+        return f"<ContractAgreement {self.name}>"
+
+
+class LegalAppendixType(enum.Enum):
+    APPENDIX_A = "fee_sheet"
+    APPENDIX_B = "irr_calculation"
+    APPENDIX_C = "spv_term_sheet"
+    APPENDIX_D = "escrow_agreement"
+    APPENDIX_E = "kyc_aml_requirements"
+    APPENDIX_F = "developer_disclosure"
+    APPENDIX_G = "investor_risk_disclosure"
+
+
+class LegalAppendix(db.Model):
+    __tablename__ = 'legal_appendices'
+    
+    id = Column(Integer, primary_key=True)
+    appendix_type = Column(Enum(LegalAppendixType), nullable=False, unique=True)
+    title = Column(String(255), nullable=False)
+    content = Column(Text, nullable=True)
+    file_url = Column(String(500), nullable=True)
+    examples = Column(Text, nullable=True)
+    version = Column(String(20), default='1.0')
+    is_active = Column(Boolean, default=True)
+    effective_date = Column(Date, nullable=True)
+    last_reviewed_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
+    last_reviewed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=func.current_timestamp())
+    updated_at = Column(DateTime, default=func.current_timestamp(), onupdate=func.current_timestamp())
+    
+    reviewer = relationship("User")
+    
+    def __repr__(self):
+        return f"<LegalAppendix {self.title}>"
+
+
+class PropertyDocument(db.Model):
+    __tablename__ = 'property_documents'
+    
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    property_id = Column(UUID(as_uuid=True), ForeignKey('properties.id', ondelete='CASCADE'), nullable=False)
+    name = Column(String(255), nullable=False)
+    file_url = Column(String(500), nullable=False)
+    file_type = Column(String(100), nullable=True)
+    file_size = Column(Integer, nullable=True)
+    document_category = Column(String(100), nullable=True)
+    is_public = Column(Boolean, default=False)
+    uploaded_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
+    created_at = Column(DateTime, default=func.current_timestamp())
+    
+    property = relationship("Property", backref="uploaded_documents")
+    uploader = relationship("User")
+    
+    def __repr__(self):
+        return f"<PropertyDocument {self.name}>"

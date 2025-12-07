@@ -21,7 +21,9 @@ from models import (
     SPV, SPVStatus, Shareholder, ContractTemplate, Investment, InvestmentStatus,
     Payment, PaymentStatus, Refund, Document, DocumentType, Wallet, WalletTransaction,
     Distribution, DistributionType, DistributionPayout, Account, JournalEntry, JournalLine,
-    Event, FeesConfig, LedgerExport, AuditLog, Notification, Page, FormSubmission, SiteSettings
+    Event, FeesConfig, LedgerExport, AuditLog, Notification, Page, FormSubmission, SiteSettings,
+    PerformanceWaterfall, ContractAgreement, ContractAgreementType, LegalAppendix, LegalAppendixType,
+    PropertyDocument
 )
 from werkzeug.utils import secure_filename
 
@@ -157,11 +159,70 @@ class UserAdminView(SecureModelView):
             flash(f'Error: {str(e)}', 'danger')
 
 
+from wtforms import TextAreaField, StringField
+from wtforms.widgets import TextArea
+
+class JSONTextAreaField(TextAreaField):
+    """Custom field that handles JSONB as plain text"""
+    def process_formdata(self, valuelist):
+        if valuelist:
+            value = valuelist[0].strip()
+            if not value:
+                self.data = None
+            else:
+                try:
+                    self.data = json.loads(value)
+                except (json.JSONDecodeError, ValueError):
+                    if value.startswith('[') or value.startswith('{'):
+                        self.data = value
+                    else:
+                        lines = [line.strip() for line in value.split('\n') if line.strip()]
+                        if len(lines) > 1:
+                            self.data = lines
+                        else:
+                            self.data = value
+    
+    def _value(self):
+        if self.data:
+            if isinstance(self.data, (dict, list)):
+                return json.dumps(self.data, indent=2)
+            return str(self.data)
+        return ''
+
+
 class PropertyAdminView(SecureModelView):
     column_list = ['title', 'property_type', 'funding_target', 'current_funding', 'ticket_price', 'status', 'funding_progress', 'created_at']
     column_searchable_list = ['title', 'city', 'country']
     column_filters = ['status', 'property_type', 'created_at']
     form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates']
+    
+    inline_models = [(PropertyDocument, {
+        'form_columns': ['id', 'name', 'file_url', 'file_type', 'document_category', 'is_public'],
+        'form_label': 'Property Documents',
+        'form_args': {
+            'name': {'label': 'Document Name'},
+            'file_url': {'label': 'File URL'},
+            'file_type': {'label': 'File Type'},
+            'document_category': {'label': 'Category'},
+            'is_public': {'label': 'Public'}
+        }
+    })]
+    
+    form_overrides = {
+        'gallery_images': JSONTextAreaField,
+        'documents_list': JSONTextAreaField,
+        'content_blocks': JSONTextAreaField,
+        'extra_fields': JSONTextAreaField,
+        'documents_requested': JSONTextAreaField,
+    }
+    
+    form_args = {
+        'gallery_images': {'label': 'Gallery Images (one URL per line or JSON array)', 'description': 'Enter image URLs, one per line'},
+        'documents_list': {'label': 'Documents List (one URL per line or JSON)', 'description': 'Enter document URLs, one per line'},
+        'content_blocks': {'label': 'Content Blocks (plain text or JSON)', 'description': 'Enter content or JSON blocks'},
+        'extra_fields': {'label': 'Extra Fields (key: value format or JSON)', 'description': 'Enter additional fields'},
+        'documents_requested': {'label': 'Documents Requested (one per line or JSON)', 'description': 'List required documents'},
+    }
     
     def _format_funding_progress(view, context, model, name):
         if model.funding_target and model.funding_target > 0:
@@ -171,6 +232,60 @@ class PropertyAdminView(SecureModelView):
         return "N/A"
     
     column_formatters = {'funding_progress': _format_funding_progress}
+    
+    edit_template = 'admin/property_edit.html'
+    create_template = 'admin/property_create.html'
+    
+    def on_model_change(self, form, model, is_created):
+        pass
+    
+    def create_model(self, form):
+        try:
+            model = self.model()
+            form.populate_obj(model)
+            
+            if not model.slug:
+                model.slug = generate_slug(model.title)
+            
+            publish_after_save = request.form.get('publish_after_save')
+            if publish_after_save:
+                model.status = PropertyStatus.PUBLISHED
+                if not model.published_at:
+                    model.published_at = datetime.utcnow()
+            
+            self.session.add(model)
+            self.session.commit()
+        except Exception as ex:
+            if not self.handle_view_exception(ex):
+                flash(f'Failed to create record. {str(ex)}', 'error')
+            self.session.rollback()
+            return False
+        else:
+            self.after_model_change(form, model, True)
+        return model
+    
+    def update_model(self, form, model):
+        try:
+            form.populate_obj(model)
+            
+            if not model.slug:
+                model.slug = generate_slug(model.title)
+            
+            publish_after_save = request.form.get('publish_after_save')
+            if publish_after_save and model.status == PropertyStatus.DRAFT:
+                model.status = PropertyStatus.PUBLISHED
+                if not model.published_at:
+                    model.published_at = datetime.utcnow()
+            
+            self.session.commit()
+        except Exception as ex:
+            if not self.handle_view_exception(ex):
+                flash(f'Failed to update record. {str(ex)}', 'error')
+            self.session.rollback()
+            return False
+        else:
+            self.after_model_change(form, model, False)
+        return True
     
     @action('publish', 'Publish Properties', 'Are you sure you want to publish selected properties?')
     def action_publish(self, ids):
@@ -516,7 +631,63 @@ admin.add_view(ShareholderAdminView(Shareholder, db.session, name='Shareholders'
 admin.add_view(DistributionAdminView(Distribution, db.session, name='Distributions', category='SPV Management'))
 admin.add_view(AccountAdminView(Account, db.session, name='Accounts', category='Accounting'))
 admin.add_view(JournalEntryAdminView(JournalEntry, db.session, name='Journal Entries', category='Accounting'))
-admin.add_view(SecureModelView(FeesConfig, db.session, name='Fees Config', category='Settings'))
+class FeesConfigAdminView(SecureModelView):
+    column_list = ['fee_type', 'rate', 'is_percentage', 'description', 'is_active', 'effective_date']
+    column_filters = ['fee_type', 'is_active', 'effective_date']
+    form_widget_args = {
+        'description': {'rows': 3}
+    }
+
+class PerformanceWaterfallAdminView(SecureModelView):
+    column_list = ['tier_name', 'tier_order', 'irr_min', 'irr_max', 'investor_share', 'pact_share', 'is_active']
+    column_filters = ['is_active']
+    column_default_sort = 'tier_order'
+    form_widget_args = {
+        'description': {'rows': 3}
+    }
+
+class ContractAgreementAdminView(SecureModelView):
+    column_list = ['name', 'agreement_type', 'version', 'is_active', 'effective_date', 'created_at']
+    column_filters = ['agreement_type', 'is_active', 'effective_date']
+    form_excluded_columns = ['creator']
+    
+    form_overrides = {
+        'sections': JSONTextAreaField,
+        'covenants': JSONTextAreaField,
+    }
+    
+    form_args = {
+        'sections': {'label': 'Contract Sections (one per line or JSON)', 'description': 'Enter section titles, one per line'},
+        'covenants': {'label': 'Covenants (one per line or JSON)', 'description': 'Enter covenants, one per line'},
+        'template_content': {'label': 'Template Content', 'description': 'Full contract template text'},
+    }
+    
+    form_widget_args = {
+        'template_content': {'rows': 10},
+        'sections': {'rows': 8},
+        'covenants': {'rows': 8},
+    }
+
+class LegalAppendixAdminView(SecureModelView):
+    column_list = ['title', 'appendix_type', 'version', 'is_active', 'effective_date', 'last_reviewed_at']
+    column_filters = ['appendix_type', 'is_active', 'effective_date']
+    form_excluded_columns = ['reviewer']
+    
+    form_widget_args = {
+        'content': {'rows': 15},
+        'examples': {'rows': 8},
+    }
+
+class PropertyDocumentAdminView(SecureModelView):
+    column_list = ['name', 'property', 'file_type', 'document_category', 'is_public', 'created_at']
+    column_filters = ['document_category', 'is_public', 'created_at']
+    form_excluded_columns = ['uploader']
+
+admin.add_view(FeesConfigAdminView(FeesConfig, db.session, name='Fees Config', category='Settings'))
+admin.add_view(PerformanceWaterfallAdminView(PerformanceWaterfall, db.session, name='Performance Waterfall', category='Settings'))
+admin.add_view(ContractAgreementAdminView(ContractAgreement, db.session, name='Contract Agreements', category='Settings'))
+admin.add_view(LegalAppendixAdminView(LegalAppendix, db.session, name='Legal Appendices', category='Settings'))
+admin.add_view(PropertyDocumentAdminView(PropertyDocument, db.session, name='Property Documents', category='Documents'))
 admin.add_view(SecureModelView(LedgerExport, db.session, name='Ledger Exports', category='Accounting'))
 
 
