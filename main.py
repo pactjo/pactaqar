@@ -3139,6 +3139,76 @@ def create_default_admin():
         
         db.session.commit()
         print(f"Default admin created: {admin_email}")
+    
+    create_sample_properties()
+
+
+def create_sample_properties():
+    """Create sample properties if none exist"""
+    if Property.query.first() is None:
+        sample_properties = [
+            {
+                'title': 'Marina Bay Residences',
+                'slug': generate_slug('Marina Bay Residences'),
+                'description': 'Luxury waterfront residential complex featuring modern apartments with stunning marina views. This premium development offers world-class amenities including a rooftop infinity pool, fitness center, and 24/7 concierge services.',
+                'short_description': 'Luxury waterfront apartments with premium amenities',
+                'city': 'Dubai',
+                'country': 'UAE',
+                'property_type': 'residential',
+                'funding_target': Decimal('500000'),
+                'ticket_price': Decimal('1000'),
+                'expected_roi': Decimal('12.5'),
+                'investment_term_months': 36,
+                'status': PropertyStatus.FUNDING,
+                'featured_image_url': 'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?w=800',
+            },
+            {
+                'title': 'Downtown Commercial Tower',
+                'slug': generate_slug('Downtown Commercial Tower'),
+                'description': 'Prime Grade A office space in the heart of the business district. Fully leased to blue-chip tenants with long-term contracts ensuring stable rental income.',
+                'short_description': 'Grade A office space with stable rental income',
+                'city': 'Amman',
+                'country': 'Jordan',
+                'property_type': 'commercial',
+                'funding_target': Decimal('750000'),
+                'ticket_price': Decimal('2500'),
+                'expected_roi': Decimal('10.0'),
+                'investment_term_months': 48,
+                'status': PropertyStatus.FUNDING,
+                'featured_image_url': 'https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800',
+            },
+            {
+                'title': 'Sunset Valley Apartments',
+                'slug': generate_slug('Sunset Valley Apartments'),
+                'description': 'Modern residential complex with 120 units, targeting young professionals and families. Located near major transportation hubs with excellent rental demand.',
+                'short_description': 'Modern apartments with high rental demand',
+                'city': 'Cairo',
+                'country': 'Egypt',
+                'property_type': 'residential',
+                'funding_target': Decimal('400000'),
+                'ticket_price': Decimal('500'),
+                'expected_roi': Decimal('11.0'),
+                'investment_term_months': 36,
+                'status': PropertyStatus.FUNDING,
+                'featured_image_url': 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800',
+            },
+        ]
+        
+        for prop_data in sample_properties:
+            prop = Property(**prop_data)
+            db.session.add(prop)
+            
+            spv = SPV(
+                name=f"SPV - {prop_data['title']}",
+                property=prop,
+                status=SPVStatus.ACTIVE,
+                total_shares=int(prop_data['funding_target'] / prop_data['ticket_price']),
+                share_price=prop_data['ticket_price']
+            )
+            db.session.add(spv)
+        
+        db.session.commit()
+        logger.info("Sample properties created for production")
 
 
 UPLOAD_FOLDER = 'static/uploads'
