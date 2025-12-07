@@ -3,9 +3,19 @@ import uuid
 import json
 import secrets
 import hashlib
+import logging
 from datetime import datetime, date, timedelta
 from decimal import Decimal
 from functools import wraps
+
+logging.basicConfig(
+    level=logging.DEBUG,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.StreamHandler()
+    ]
+)
+logger = logging.getLogger('pact_platform')
 
 from flask import Flask, request, jsonify, render_template, redirect, url_for, flash, session, abort
 from flask_admin import Admin, AdminIndexView, expose
@@ -48,6 +58,21 @@ def generate_slug(title):
     slug = title.lower().replace(' ', '-')
     slug = ''.join(c for c in slug if c.isalnum() or c == '-')
     return f"{slug}-{secrets.token_hex(4)}"
+
+
+def create_notification(user_id, title, message, notification_type=None, reference_type=None, reference_id=None):
+    """Create a notification for a user"""
+    notification = Notification(
+        user_id=user_id,
+        title=title,
+        message=message,
+        notification_type=notification_type,
+        reference_type=reference_type,
+        reference_id=reference_id
+    )
+    db.session.add(notification)
+    logger.info(f"Notification created for user {user_id}: {title}")
+    return notification
 
 
 def login_required(f):
@@ -93,6 +118,87 @@ def kyc_required(f):
     return decorated_function
 
 
+def has_role(*roles):
+    """Generic role-based access control decorator. Accepts one or more UserRole values."""
+    def decorator(f):
+        @wraps(f)
+        def decorated_function(*args, **kwargs):
+            if 'user_id' not in session:
+                if request.is_json:
+                    return jsonify({'error': 'Authentication required'}), 401
+                flash('Please log in to access this page.', 'warning')
+                return redirect(url_for('login', next=request.url))
+            user = db.session.get(User, session['user_id'])
+            if not user or user.role not in roles:
+                if request.is_json:
+                    return jsonify({'error': 'Insufficient permissions'}), 403
+                flash('You do not have permission to access this page.', 'danger')
+                return redirect(url_for('index'))
+            return f(*args, **kwargs)
+        return decorated_function
+    return decorator
+
+
+def compliance_required(f):
+    """Decorator for compliance-only or admin access"""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session:
+            if request.is_json:
+                return jsonify({'error': 'Authentication required'}), 401
+            flash('Please log in to access this page.', 'warning')
+            return redirect(url_for('login', next=request.url))
+        user = db.session.get(User, session['user_id'])
+        allowed_roles = [UserRole.COMPLIANCE, UserRole.ADMIN, UserRole.SUPER_ADMIN]
+        if not user or user.role not in allowed_roles:
+            if request.is_json:
+                return jsonify({'error': 'Compliance access required'}), 403
+            flash('Compliance access required.', 'danger')
+            return redirect(url_for('index'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def spv_manager_required(f):
+    """Decorator for SPV manager or admin access"""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session:
+            if request.is_json:
+                return jsonify({'error': 'Authentication required'}), 401
+            flash('Please log in to access this page.', 'warning')
+            return redirect(url_for('login', next=request.url))
+        user = db.session.get(User, session['user_id'])
+        allowed_roles = [UserRole.SPV_MANAGER, UserRole.ADMIN, UserRole.SUPER_ADMIN]
+        if not user or user.role not in allowed_roles:
+            if request.is_json:
+                return jsonify({'error': 'SPV Manager access required'}), 403
+            flash('SPV Manager access required.', 'danger')
+            return redirect(url_for('index'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
+def staff_required(f):
+    """Decorator for any staff role (not investors)"""
+    @wraps(f)
+    def decorated_function(*args, **kwargs):
+        if 'user_id' not in session:
+            if request.is_json:
+                return jsonify({'error': 'Authentication required'}), 401
+            flash('Please log in to access this page.', 'warning')
+            return redirect(url_for('login', next=request.url))
+        user = db.session.get(User, session['user_id'])
+        staff_roles = [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.COMPLIANCE, UserRole.SPV_MANAGER]
+        if not user or user.role not in staff_roles:
+            if request.is_json:
+                return jsonify({'error': 'Staff access required'}), 403
+            flash('Staff access required.', 'danger')
+            return redirect(url_for('index'))
+        return f(*args, **kwargs)
+    return decorated_function
+
+
 def get_current_user():
     if 'user_id' in session:
         return db.session.get(User, session['user_id'])
@@ -105,8 +211,9 @@ class SecureAdminIndexView(AdminIndexView):
         if 'user_id' not in session:
             return redirect(url_for('login', next=request.url))
         user = db.session.get(User, session['user_id'])
-        if not user or user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
-            flash('Admin access required.', 'danger')
+        staff_roles = [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.COMPLIANCE, UserRole.SPV_MANAGER]
+        if not user or user.role not in staff_roles:
+            flash('Staff access required.', 'danger')
             return redirect(url_for('index'))
         
         stats = {
@@ -131,10 +238,11 @@ class SecureModelView(ModelView):
         if 'user_id' not in session:
             return False
         user = db.session.get(User, session['user_id'])
-        return user and user.role in [UserRole.ADMIN, UserRole.SUPER_ADMIN]
+        staff_roles = [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.COMPLIANCE, UserRole.SPV_MANAGER]
+        return user and user.role in staff_roles
 
     def inaccessible_callback(self, name, **kwargs):
-        flash('Please log in as admin to access this page.', 'warning')
+        flash('Please log in as staff to access this page.', 'warning')
         return redirect(url_for('login', next=request.url))
 
 
@@ -1066,6 +1174,7 @@ def risks_page():
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
+    logger.info(f"Registration page accessed from IP: {request.remote_addr}")
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
@@ -1073,20 +1182,26 @@ def register():
         first_name = request.form.get('first_name', '').strip()
         last_name = request.form.get('last_name', '').strip()
         
+        logger.debug(f"Registration attempt for email: {email}")
+        
         if not email or not password:
+            logger.warning(f"Registration failed - missing email or password")
             flash('Email and password are required.', 'danger')
             return render_template('register.html')
         
         if password != confirm_password:
+            logger.warning(f"Registration failed - password mismatch for email: {email}")
             flash('Passwords do not match.', 'danger')
             return render_template('register.html')
         
         if len(password) < 8:
+            logger.warning(f"Registration failed - password too short for email: {email}")
             flash('Password must be at least 8 characters.', 'danger')
             return render_template('register.html')
         
         existing_user = User.query.filter_by(email=email).first()
         if existing_user:
+            logger.warning(f"Registration failed - email already exists: {email}")
             flash('An account with this email already exists.', 'danger')
             return render_template('register.html')
         
@@ -1107,6 +1222,8 @@ def register():
         
         db.session.commit()
         
+        logger.info(f"New user registered successfully: {email} (ID: {user.id})")
+        
         session['user_id'] = str(user.id)
         flash('Registration successful! Please complete your KYC verification.', 'success')
         return redirect(url_for('kyc_onboarding'))
@@ -1116,20 +1233,26 @@ def register():
 
 @app.route('/login', methods=['GET', 'POST'])
 def login():
+    logger.info(f"Login page accessed from IP: {request.remote_addr}")
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
+        
+        logger.debug(f"Login attempt for email: {email}")
         
         user = User.query.filter_by(email=email).first()
         
         if user and check_password_hash(user.password_hash, password):
             if not user.is_active:
+                logger.warning(f"Login failed - account deactivated: {email}")
                 flash('Your account has been deactivated.', 'danger')
                 return render_template('login.html')
             
             session['user_id'] = str(user.id)
             user.last_login = datetime.utcnow()
             db.session.commit()
+            
+            logger.info(f"User logged in successfully: {email} (ID: {user.id}, Role: {user.role.value})")
             
             next_page = request.args.get('next')
             if next_page:
@@ -1140,6 +1263,7 @@ def login():
             
             return redirect(url_for('investor_dashboard'))
         
+        logger.warning(f"Login failed - invalid credentials for email: {email}")
         flash('Invalid email or password.', 'danger')
     
     return render_template('login.html')
@@ -1147,6 +1271,8 @@ def login():
 
 @app.route('/logout')
 def logout():
+    user_id = session.get('user_id')
+    logger.info(f"User logged out: {user_id}")
     session.pop('user_id', None)
     flash('You have been logged out.', 'info')
     return redirect(url_for('index'))
@@ -1211,27 +1337,34 @@ def property_detail(slug):
 @login_required
 @kyc_required
 def invest(property_id):
+    user = get_current_user()
+    logger.info(f"Investment page accessed for property {property_id} by user {user.id}")
+    
     property = db.session.get(Property, property_id)
     if not property or property.status not in [PropertyStatus.PUBLISHED, PropertyStatus.FUNDING]:
+        logger.warning(f"Investment attempt on unavailable property: {property_id}")
         flash('This property is not available for investment.', 'danger')
         return redirect(url_for('properties_list'))
-    
-    user = get_current_user()
     
     if request.method == 'POST':
         tickets = int(request.form.get('tickets', 1))
         amount = Decimal(str(tickets)) * property.ticket_price
         
+        logger.debug(f"Investment request: {tickets} tickets, amount: ${amount} for property {property.title}")
+        
         if property.max_investment and amount > property.max_investment:
+            logger.warning(f"Investment exceeds maximum: ${amount} > ${property.max_investment}")
             flash(f'Maximum investment is {property.max_investment}.', 'danger')
             return render_template('invest.html', property=property)
         
         if property.min_investment and amount < property.min_investment:
+            logger.warning(f"Investment below minimum: ${amount} < ${property.min_investment}")
             flash(f'Minimum investment is {property.min_investment}.', 'danger')
             return render_template('invest.html', property=property)
         
         available_tickets = (property.total_tickets or 0) - (property.tickets_sold or 0)
         if property.total_tickets and tickets > available_tickets:
+            logger.warning(f"Not enough tickets: requested {tickets}, available {available_tickets}")
             flash(f'Only {available_tickets} tickets are available.', 'danger')
             return render_template('invest.html', property=property)
         
@@ -1250,6 +1383,8 @@ def invest(property_id):
         )
         db.session.add(investment)
         db.session.commit()
+        
+        logger.info(f"Investment created: {investment.reference_number}, Amount: ${amount}, User: {user.id}, Property: {property.id}")
         
         return redirect(url_for('contract_review', investment_id=investment.id))
     
@@ -1283,13 +1418,17 @@ def contract_review(investment_id):
 @app.route('/sign-contract/<investment_id>', methods=['POST'])
 @login_required
 def sign_contract(investment_id):
+    user = get_current_user()
+    logger.info(f"Contract signing attempt for investment {investment_id} by user {user.id}")
+    
     investment = db.session.get(Investment, investment_id)
     if not investment:
+        logger.warning(f"Contract signing failed - investment not found: {investment_id}")
         flash('Investment not found.', 'danger')
         return redirect(url_for('investor_dashboard'))
     
-    user = get_current_user()
     if str(investment.investor_id) != str(user.id):
+        logger.warning(f"Unauthorized contract signing attempt: user {user.id} for investment {investment_id}")
         flash('Unauthorized.', 'danger')
         return redirect(url_for('investor_dashboard'))
     
@@ -1309,6 +1448,8 @@ def sign_contract(investment_id):
     investment.contract = document
     
     db.session.commit()
+    
+    logger.info(f"Contract signed successfully: Investment {investment.reference_number}, User: {user.id}")
     
     return redirect(url_for('payment_page', investment_id=investment.id))
 
@@ -2038,8 +2179,10 @@ def view_document(document_id):
 @app.route('/api/kyc/<kyc_id>/approve', methods=['POST'])
 @admin_required
 def api_approve_kyc(kyc_id):
+    logger.info(f"KYC approval request received for KYC ID: {kyc_id} by admin: {session.get('user_id')}")
     kyc = db.session.get(KYC, kyc_id)
     if not kyc:
+        logger.warning(f"KYC approval failed - KYC not found: {kyc_id}")
         return jsonify({'error': 'KYC not found'}), 404
     
     kyc.status = KYCStatus.APPROVED
@@ -2056,14 +2199,17 @@ def api_approve_kyc(kyc_id):
     
     db.session.commit()
     
+    logger.info(f"KYC approved successfully: KYC ID {kyc_id}, User ID: {kyc.user_id}")
     return jsonify({'success': True})
 
 
 @app.route('/api/kyc/<kyc_id>/reject', methods=['POST'])
 @admin_required
 def api_reject_kyc(kyc_id):
+    logger.info(f"KYC rejection request received for KYC ID: {kyc_id} by admin: {session.get('user_id')}")
     kyc = db.session.get(KYC, kyc_id)
     if not kyc:
+        logger.warning(f"KYC rejection failed - KYC not found: {kyc_id}")
         return jsonify({'error': 'KYC not found'}), 404
     
     data = request.get_json()
@@ -2083,6 +2229,7 @@ def api_reject_kyc(kyc_id):
     
     db.session.commit()
     
+    logger.info(f"KYC rejected: KYC ID {kyc_id}, User ID: {kyc.user_id}, Reason: {kyc.rejection_reason}")
     return jsonify({'success': True})
 
 
@@ -2258,6 +2405,186 @@ def create_journal_entry(description, lines, reference_type=None, reference_id=N
         db.session.add(line)
     
     return entry
+
+
+def get_fee_rate(fee_type):
+    """Get fee rate from FeesConfig by fee type"""
+    config = FeesConfig.query.filter_by(fee_type=fee_type, is_active=True).first()
+    if config:
+        return config.rate
+    defaults = {
+        'platform_fee': Decimal('0.02'),
+        'distribution_fee': Decimal('0.10'),
+        'sales_commission': Decimal('0.05'),
+        'management_fee': Decimal('0.015')
+    }
+    return defaults.get(fee_type, Decimal('0'))
+
+
+def calculate_fee(amount, fee_type):
+    """Calculate fee for a given amount based on fee type"""
+    rate = get_fee_rate(fee_type)
+    config = FeesConfig.query.filter_by(fee_type=fee_type, is_active=True).first()
+    fee = Decimal(str(amount)) * rate
+    if config:
+        if config.min_amount and fee < config.min_amount:
+            fee = config.min_amount
+        if config.max_amount and fee > config.max_amount:
+            fee = config.max_amount
+    return fee
+
+
+def create_investment_journal_entries(investment):
+    """Create journal entries for investment events"""
+    logger.info(f"Creating journal entries for investment: {investment.id}")
+    platform_fee = investment.platform_fee or Decimal('0')
+    net_amount = investment.amount - platform_fee
+    
+    entry = create_journal_entry(
+        description=f"Investment {investment.reference_number} - {investment.property.title if investment.property else 'N/A'}",
+        lines=[
+            {'account_code': '1100', 'amount': investment.amount, 'is_debit': True},
+            {'account_code': '2100', 'amount': net_amount, 'is_debit': False},
+            {'account_code': '4100', 'amount': platform_fee, 'is_debit': False}
+        ],
+        reference_type='investment',
+        reference_id=investment.id
+    )
+    logger.info(f"Investment journal entry created: {entry.id}")
+    return entry
+
+
+def create_payment_journal_entries(payment):
+    """Create journal entries for payment events"""
+    logger.info(f"Creating journal entries for payment: {payment.id}")
+    amount = payment.amount
+    
+    entry = create_journal_entry(
+        description=f"Payment received for investment {payment.investment.reference_number if payment.investment else 'N/A'}",
+        lines=[
+            {'account_code': '1100', 'amount': amount, 'is_debit': True},
+            {'account_code': '2100', 'amount': amount, 'is_debit': False}
+        ],
+        reference_type='payment',
+        reference_id=payment.id
+    )
+    logger.info(f"Payment journal entry created: {entry.id}")
+    return entry
+
+
+def calculate_waterfall_distribution(total_profit, irr_achieved):
+    """
+    Calculate distribution splits based on waterfall tiers.
+    Returns dict with investor_share, pact_share, and tier_name.
+    """
+    tiers = PerformanceWaterfall.query.filter_by(is_active=True).order_by(PerformanceWaterfall.tier_order).all()
+    
+    if not tiers:
+        return {
+            'investor_share': total_profit * Decimal('0.80'),
+            'pact_share': total_profit * Decimal('0.20'),
+            'tier_name': 'Default (80/20)',
+            'investor_pct': Decimal('80'),
+            'pact_pct': Decimal('20')
+        }
+    
+    for tier in tiers:
+        irr_min = tier.irr_min or Decimal('-999')
+        irr_max = tier.irr_max or Decimal('999')
+        
+        if irr_min <= irr_achieved <= irr_max:
+            investor_pct = tier.investor_share / Decimal('100')
+            pact_pct = tier.pact_share / Decimal('100')
+            
+            return {
+                'investor_share': total_profit * investor_pct,
+                'pact_share': total_profit * pact_pct,
+                'tier_name': tier.tier_name,
+                'investor_pct': tier.investor_share,
+                'pact_pct': tier.pact_share
+            }
+    
+    last_tier = tiers[-1]
+    investor_pct = last_tier.investor_share / Decimal('100')
+    pact_pct = last_tier.pact_share / Decimal('100')
+    return {
+        'investor_share': total_profit * investor_pct,
+        'pact_share': total_profit * pact_pct,
+        'tier_name': last_tier.tier_name,
+        'investor_pct': last_tier.investor_share,
+        'pact_pct': last_tier.pact_share
+    }
+
+
+def create_distribution_journal_entries(distribution, distribution_fee):
+    """Create journal entries for distribution events"""
+    logger.info(f"Creating journal entries for distribution: {distribution.id}")
+    gross_amount = distribution.total_amount
+    net_amount = gross_amount - distribution_fee
+    
+    entry = create_journal_entry(
+        description=f"Distribution {distribution.distribution_type.value} - {distribution.spv.name if distribution.spv else 'N/A'}",
+        lines=[
+            {'account_code': '2150', 'amount': net_amount, 'is_debit': True},
+            {'account_code': '4200', 'amount': distribution_fee, 'is_debit': False},
+            {'account_code': '1100', 'amount': gross_amount, 'is_debit': False}
+        ],
+        reference_type='distribution',
+        reference_id=distribution.id
+    )
+    logger.info(f"Distribution journal entry created: {entry.id}")
+    return entry
+
+
+def init_performance_waterfall():
+    """Initialize default performance waterfall tiers"""
+    tiers = [
+        {
+            'tier_name': 'Preferred Return',
+            'tier_order': 1,
+            'irr_min': Decimal('0'),
+            'irr_max': Decimal('8'),
+            'investor_share': Decimal('100'),
+            'pact_share': Decimal('0'),
+            'description': 'Investor receives 100% of returns up to 8% IRR'
+        },
+        {
+            'tier_name': 'Catch-Up',
+            'tier_order': 2,
+            'irr_min': Decimal('8.01'),
+            'irr_max': Decimal('12'),
+            'investor_share': Decimal('80'),
+            'pact_share': Decimal('20'),
+            'description': 'PACT receives 20% catch-up between 8-12% IRR'
+        },
+        {
+            'tier_name': 'Standard Split',
+            'tier_order': 3,
+            'irr_min': Decimal('12.01'),
+            'irr_max': Decimal('18'),
+            'investor_share': Decimal('75'),
+            'pact_share': Decimal('25'),
+            'description': 'Standard 75/25 split between 12-18% IRR'
+        },
+        {
+            'tier_name': 'Performance Tier',
+            'tier_order': 4,
+            'irr_min': Decimal('18.01'),
+            'irr_max': None,
+            'investor_share': Decimal('70'),
+            'pact_share': Decimal('30'),
+            'description': 'High performance tier with 70/30 split above 18% IRR'
+        }
+    ]
+    
+    for tier_data in tiers:
+        existing = PerformanceWaterfall.query.filter_by(tier_name=tier_data['tier_name']).first()
+        if not existing:
+            tier = PerformanceWaterfall(**tier_data)
+            db.session.add(tier)
+    
+    db.session.commit()
+    logger.info("Performance waterfall tiers initialized")
 
 
 def process_spv_share_issuance(property_id):
@@ -3232,7 +3559,7 @@ def api_generate_contract(investment_id):
     investment.status = InvestmentStatus.CONTRACT_SENT
     
     esign_request = ESignatureRequest(
-        signer_id=investment.investor_id,
+        user_id=investment.investor_id,
         document_id=doc.id,
         investment_id=investment.id,
         status=ESignatureStatus.DRAFT,
@@ -3241,6 +3568,16 @@ def api_generate_contract(investment_id):
         created_by=session.get('user_id')
     )
     db.session.add(esign_request)
+    db.session.flush()
+    
+    create_notification(
+        user_id=investment.investor_id,
+        title='Contract Ready for Review',
+        message=f'Your investment contract for {investment.property.title} is ready. Please review and sign to proceed.',
+        notification_type='contract_generated',
+        reference_type='esignature_request',
+        reference_id=esign_request.id
+    )
     
     db.session.commit()
     
@@ -3279,6 +3616,15 @@ def api_send_contract(esign_id):
     
     if esign.investment:
         esign.investment.status = InvestmentStatus.CONTRACT_SENT
+        property_title = esign.investment.property.title if esign.investment.property else 'your investment'
+        create_notification(
+            user_id=esign.user_id,
+            title='Contract Sent for Signature',
+            message=f'Your investment contract for {property_title} has been sent. Please review and sign at your earliest convenience.',
+            notification_type='contract_sent',
+            reference_type='esignature_request',
+            reference_id=esign.id
+        )
     
     db.session.commit()
     
@@ -3329,8 +3675,22 @@ def api_send_reminder(esign_id):
     if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
         return jsonify({'error': 'Cannot send reminder for current status'}), 400
     
+    if esign.last_reminder_at and (datetime.utcnow() - esign.last_reminder_at).total_seconds() < 86400:
+        return jsonify({'error': 'Please wait 24 hours between reminders'}), 429
+    
     esign.reminder_count = (esign.reminder_count or 0) + 1
     esign.last_reminder_at = datetime.utcnow()
+    
+    if esign.investment:
+        property_title = esign.investment.property.title if esign.investment.property else 'your investment'
+        create_notification(
+            user_id=esign.user_id,
+            title='Reminder: Contract Awaiting Signature',
+            message=f'Friendly reminder: Your investment contract for {property_title} is still awaiting your signature. This is reminder #{esign.reminder_count}.',
+            notification_type='contract_reminder',
+            reference_type='esignature_request',
+            reference_id=esign.id
+        )
     
     db.session.commit()
     
@@ -3341,12 +3701,150 @@ def api_send_reminder(esign_id):
     })
 
 
+@app.route('/contract/sign/<esign_id>')
+@login_required
+def investor_sign_contract(esign_id):
+    """Investor-facing contract signing page"""
+    user = get_current_user()
+    try:
+        esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
+    except (ValueError, TypeError):
+        flash('Invalid contract request.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    if not esign:
+        flash('Contract request not found.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    if str(esign.user_id) != str(user.id):
+        flash('You are not authorized to view this contract.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    if esign.status == ESignatureStatus.DRAFT:
+        flash('This contract has not been sent yet.', 'warning')
+        return redirect(url_for('investor_dashboard'))
+    
+    if esign.status == ESignatureStatus.SIGNED:
+        flash('This contract has already been signed.', 'info')
+        return redirect(url_for('investor_dashboard'))
+    
+    if esign.expires_at and esign.expires_at < datetime.utcnow():
+        esign.status = ESignatureStatus.EXPIRED
+        db.session.commit()
+        flash('This contract request has expired.', 'warning')
+        return redirect(url_for('investor_dashboard'))
+    
+    if esign.status == ESignatureStatus.SENT:
+        esign.status = ESignatureStatus.VIEWED
+        esign.viewed_at = datetime.utcnow()
+        db.session.commit()
+        logger.info(f"Contract viewed by investor: esign_id={esign.id}, user_id={user.id}")
+    
+    investment = esign.investment
+    contract_content = None
+    if esign.document and esign.document.document_metadata:
+        contract_content = esign.document.document_metadata.get('content', '')
+    
+    return render_template('contract_sign.html',
+                           esign=esign,
+                           investment=investment,
+                           contract_content=contract_content,
+                           current_user=user)
+
+
+@app.route('/contract/sign/<esign_id>', methods=['POST'])
+@login_required
+def investor_submit_signature(esign_id):
+    """Process investor contract signature"""
+    user = get_current_user()
+    try:
+        esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
+    except (ValueError, TypeError):
+        flash('Invalid contract request.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    if not esign:
+        flash('Contract request not found.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    if str(esign.user_id) != str(user.id):
+        flash('You are not authorized to sign this contract.', 'danger')
+        return redirect(url_for('investor_dashboard'))
+    
+    if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
+        flash('This contract cannot be signed in its current state.', 'warning')
+        return redirect(url_for('investor_dashboard'))
+    
+    signature_data = request.form.get('signature', '')
+    agree_terms = request.form.get('agree_terms') == 'on'
+    
+    if not agree_terms:
+        flash('You must agree to the terms to sign the contract.', 'warning')
+        return redirect(url_for('investor_sign_contract', esign_id=esign_id))
+    
+    esign.status = ESignatureStatus.SIGNED
+    esign.signed_at = datetime.utcnow()
+    esign.esign_metadata = esign.esign_metadata or {}
+    esign.esign_metadata['signature_data'] = signature_data
+    esign.esign_metadata['signed_by_ip'] = request.remote_addr
+    esign.esign_metadata['user_agent'] = request.headers.get('User-Agent', '')
+    
+    if esign.document:
+        esign.document.is_signed = True
+        esign.document.signed_at = datetime.utcnow()
+    
+    if esign.investment:
+        esign.investment.status = InvestmentStatus.CONTRACT_SIGNED
+        esign.investment.contract_signed_at = datetime.utcnow()
+        property_title = esign.investment.property.title if esign.investment.property else 'your investment'
+        
+        create_notification(
+            user_id=user.id,
+            title='Contract Signed Successfully',
+            message=f'You have successfully signed the investment contract for {property_title}. Proceed to payment to complete your investment.',
+            notification_type='contract_signed',
+            reference_type='investment',
+            reference_id=esign.investment.id
+        )
+    
+    db.session.commit()
+    logger.info(f"Contract signed: esign_id={esign.id}, user_id={user.id}, investment_id={esign.investment_id}")
+    
+    flash('Contract signed successfully! You can now proceed with payment.', 'success')
+    
+    if esign.investment:
+        return redirect(url_for('payment', investment_id=esign.investment.id))
+    return redirect(url_for('investor_dashboard'))
+
+
+def ensure_enum_values():
+    """Ensure new role enum values exist in the database"""
+    try:
+        with db.engine.connect() as conn:
+            conn.execute(db.text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'COMPLIANCE'"))
+            conn.execute(db.text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'SPV_MANAGER'"))
+            conn.commit()
+            logger.info("Role enum values verified/updated")
+    except Exception as e:
+        logger.debug(f"Enum check completed (may already exist): {e}")
+
+
 with app.app_context():
+    logger.info("Initializing PACT Platform database...")
     db.create_all()
+    logger.info("Database tables created")
+    ensure_enum_values()
     init_chart_of_accounts()
+    logger.info("Chart of accounts initialized")
     init_fee_config()
+    logger.info("Fee configuration initialized")
+    init_performance_waterfall()
+    logger.info("Performance waterfall initialized")
     create_default_admin()
+    logger.info("Default admin user created/verified")
+    logger.info("PACT Platform initialization complete")
 
 
 if __name__ == '__main__':
+    logger.info("Starting PACT Platform server on port 5000...")
     app.run(host='0.0.0.0', port=5000, debug=True)

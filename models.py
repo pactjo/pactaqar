@@ -18,6 +18,8 @@ class UserRole(enum.Enum):
     INVESTOR = "investor"
     ADMIN = "admin"
     SUPER_ADMIN = "super_admin"
+    COMPLIANCE = "compliance"
+    SPV_MANAGER = "spv_manager"
 
 
 class KYCStatus(enum.Enum):
