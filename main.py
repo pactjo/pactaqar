@@ -2233,6 +2233,211 @@ def api_reject_kyc(kyc_id):
     return jsonify({'success': True})
 
 
+@app.route('/admin/user/<user_id>/profile')
+@staff_required
+def admin_user_profile(user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        flash('User not found.', 'danger')
+        return redirect(url_for('user.index_view'))
+    logger.info(f"Admin viewed user {user_id} profile")
+    return render_template('admin/user_profile.html', user=user)
+
+
+@app.route('/admin/user/<user_id>/kyc', methods=['GET', 'POST'])
+@staff_required
+def admin_user_kyc(user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        flash('User not found.', 'danger')
+        return redirect(url_for('user.index_view'))
+    
+    kyc = user.kyc
+    
+    if request.method == 'POST':
+        action = request.form.get('action')
+        if action == 'approve' and kyc:
+            kyc.status = KYCStatus.APPROVED
+            kyc.reviewed_at = datetime.utcnow()
+            kyc.reviewed_by = session.get('user_id')
+            db.session.commit()
+            
+            notification = Notification(
+                user_id=user.id,
+                title='KYC Approved',
+                message='Your KYC verification has been approved. You can now invest in properties.',
+                notification_type='kyc_status'
+            )
+            db.session.add(notification)
+            db.session.commit()
+            
+            flash('KYC application approved successfully.', 'success')
+            logger.info(f"Admin approved KYC for user {user_id}")
+        elif action == 'reject' and kyc:
+            rejection_reason = request.form.get('rejection_reason', 'No reason provided')
+            kyc.status = KYCStatus.REJECTED
+            kyc.reviewed_at = datetime.utcnow()
+            kyc.reviewed_by = session.get('user_id')
+            kyc.rejection_reason = rejection_reason
+            db.session.commit()
+            
+            notification = Notification(
+                user_id=user.id,
+                title='KYC Rejected',
+                message=f'Your KYC verification has been rejected. Reason: {rejection_reason}',
+                notification_type='kyc_status'
+            )
+            db.session.add(notification)
+            db.session.commit()
+            
+            flash('KYC application rejected.', 'warning')
+            logger.info(f"Admin rejected KYC for user {user_id}: {rejection_reason}")
+        return redirect(url_for('admin_user_kyc', user_id=user_id))
+    
+    logger.info(f"Admin viewed KYC for user {user_id}")
+    return render_template('admin/user_kyc.html', user=user, kyc=kyc)
+
+
+@app.route('/admin/user/<user_id>/investments')
+@staff_required
+def admin_user_investments(user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        flash('User not found.', 'danger')
+        return redirect(url_for('user.index_view'))
+    
+    investments = Investment.query.filter_by(investor_id=user_id).order_by(Investment.created_at.desc()).all()
+    logger.info(f"Admin viewed investments for user {user_id}")
+    return render_template('admin/user_investments.html', user=user, investments=investments)
+
+
+@app.route('/admin/user/<user_id>/documents', methods=['GET', 'POST'])
+@staff_required
+def admin_user_documents(user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        flash('User not found.', 'danger')
+        return redirect(url_for('user.index_view'))
+    
+    if request.method == 'POST':
+        action = request.form.get('action')
+        
+        if action == 'upload':
+            files = request.files.getlist('files')
+            upload_folder = os.path.join('static', 'uploads', 'user_documents', str(user_id))
+            os.makedirs(upload_folder, exist_ok=True)
+            
+            for file in files:
+                if file and file.filename:
+                    filename = secure_filename(file.filename)
+                    file_path = os.path.join(upload_folder, filename)
+                    file.save(file_path)
+                    
+                    doc = Document(
+                        user_id=user_id,
+                        name=filename,
+                        file_url=f'/{file_path}',
+                        document_type=DocumentType.OTHER,
+                        file_type=filename.split('.')[-1] if '.' in filename else 'unknown'
+                    )
+                    db.session.add(doc)
+            
+            db.session.commit()
+            flash('Documents uploaded successfully.', 'success')
+            logger.info(f"Admin uploaded documents for user {user_id}")
+        
+        elif action == 'delete':
+            doc_id = request.form.get('document_id')
+            doc = db.session.get(Document, doc_id)
+            if doc and str(doc.user_id) == str(user_id):
+                db.session.delete(doc)
+                db.session.commit()
+                flash('Document deleted successfully.', 'success')
+                logger.info(f"Admin deleted document {doc_id} for user {user_id}")
+        
+        return redirect(url_for('admin_user_documents', user_id=user_id))
+    
+    documents = Document.query.filter_by(user_id=user_id).order_by(Document.created_at.desc()).all()
+    logger.info(f"Admin viewed documents for user {user_id}")
+    return render_template('admin/user_documents.html', user=user, documents=documents)
+
+
+@app.route('/admin/user/<user_id>/wallet')
+@staff_required
+def admin_user_wallet(user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        flash('User not found.', 'danger')
+        return redirect(url_for('user.index_view'))
+    
+    wallet = user.wallet
+    transactions = []
+    if wallet:
+        transactions = WalletTransaction.query.filter_by(wallet_id=wallet.id).order_by(WalletTransaction.created_at.desc()).all()
+    
+    distributions = []
+    shareholders = Shareholder.query.filter_by(investor_id=user_id).all()
+    for sh in shareholders:
+        payouts = DistributionPayout.query.filter_by(shareholder_id=sh.id).all()
+        distributions.extend(payouts)
+    
+    logger.info(f"Admin viewed wallet for user {user_id}")
+    return render_template('admin/user_wallet.html', user=user, wallet=wallet, transactions=transactions, distributions=distributions)
+
+
+@app.route('/admin/property/<property_id>/funding')
+@staff_required
+def admin_property_funding(property_id):
+    property_obj = db.session.get(Property, property_id)
+    if not property_obj:
+        flash('Property not found.', 'danger')
+        return redirect(url_for('property.index_view'))
+    
+    investments = Investment.query.filter_by(property_id=property_id).order_by(Investment.created_at.desc()).all()
+    
+    funding_progress = 0
+    if property_obj.funding_target and property_obj.funding_target > 0:
+        funding_progress = (float(property_obj.current_funding or 0) / float(property_obj.funding_target)) * 100
+    
+    logger.info(f"Admin viewed funding for property {property_id}")
+    return render_template('admin/property_funding.html', property=property_obj, investments=investments, funding_progress=funding_progress)
+
+
+@app.route('/admin/property/<property_id>/documents')
+@staff_required
+def admin_property_documents(property_id):
+    property_obj = db.session.get(Property, property_id)
+    if not property_obj:
+        flash('Property not found.', 'danger')
+        return redirect(url_for('property.index_view'))
+    
+    documents = PropertyDocument.query.filter_by(property_id=property_id).order_by(PropertyDocument.created_at.desc()).all()
+    logger.info(f"Admin viewed documents for property {property_id}")
+    return render_template('admin/property_documents.html', property=property_obj, documents=documents)
+
+
+@app.route('/admin/property/<property_id>/investors')
+@staff_required
+def admin_property_investors(property_id):
+    property_obj = db.session.get(Property, property_id)
+    if not property_obj:
+        flash('Property not found.', 'danger')
+        return redirect(url_for('property.index_view'))
+    
+    investments = Investment.query.filter_by(property_id=property_id, status=InvestmentStatus.COMPLETED).all()
+    investors = []
+    for inv in investments:
+        investors.append({
+            'user': inv.investor,
+            'investment': inv,
+            'tickets': inv.tickets_purchased,
+            'amount': inv.amount
+        })
+    
+    logger.info(f"Admin viewed investors for property {property_id}")
+    return render_template('admin/property_investors.html', property=property_obj, investors=investors)
+
+
 @app.route('/api/stripe/create-checkout', methods=['POST'])
 @login_required
 def create_stripe_checkout():
