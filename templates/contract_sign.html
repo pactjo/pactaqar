@@ -74,10 +74,9 @@
                             
                             <p><strong>5. FEES</strong></p>
                             <ul>
-                                <li>Platform Fee: 2% of investment amount (${{ "{:,.2f}".format(investment.platform_fee or 0) }})</li>
-                                <li>Management Fee: 1.5% annually</li>
-                                <li>Distribution Fee: 10% of distributions</li>
+                                <li>Acquisition Fee: 1.5% of investment amount (${{ "{:,.2f}".format((investment.amount or 0) * 0.015) }})</li>
                             </ul>
+                            <p class="text-muted small">The acquisition fee covers due diligence, legal structuring, and transaction processing costs.</p>
                             
                             <p><strong>6. DISTRIBUTIONS</strong></p>
                             <p>The Company will distribute rental income and capital gains to investors on a quarterly basis, proportional to each investor's ownership stake, less applicable fees.</p>
@@ -123,14 +122,12 @@
                                 </div>
                                 <div class="d-flex justify-content-between mb-2">
                                     <span class="text-muted">Investment Amount</span>
-                                    <span class="fw-bold">${{ "{:,.2f}".format(investment.amount - (investment.platform_fee or 0)) }}</span>
+                                    <span class="fw-bold">${{ "{:,.2f}".format(investment.amount or 0) }}</span>
                                 </div>
-                                {% if investment.platform_fee %}
                                 <div class="d-flex justify-content-between mb-2">
-                                    <span class="text-muted">Platform Fee</span>
-                                    <span>${{ "{:,.2f}".format(investment.platform_fee) }}</span>
+                                    <span class="text-muted">Acquisition Fee (1.5%)</span>
+                                    <span>${{ "{:,.2f}".format((investment.amount or 0) * 0.015) }}</span>
                                 </div>
-                                {% endif %}
                                 <hr>
                                 <div class="d-flex justify-content-between fs-5 fw-bold">
                                     <span>Total</span>

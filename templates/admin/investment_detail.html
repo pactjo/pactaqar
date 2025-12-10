@@ -39,20 +39,15 @@
                 </button>
             </li>
             <li class="nav-item" role="presentation">
-                <button class="nav-link" id="payments-tab" data-bs-toggle="tab" data-bs-target="#payments" type="button" role="tab">
+                <a class="nav-link" href="{{ url_for('admin_user_payments', user_id=model.investor_id) }}">
                     <i class="bi bi-credit-card me-1"></i>Payments
                     <span class="badge bg-primary ms-1">{{ model.payments|length }}</span>
-                </button>
+                </a>
             </li>
             <li class="nav-item" role="presentation">
-                <button class="nav-link" id="contract-tab" data-bs-toggle="tab" data-bs-target="#contract" type="button" role="tab">
+                <a class="nav-link" href="{{ url_for('admin_user_contracts', user_id=model.investor_id) }}">
                     <i class="bi bi-file-earmark-text me-1"></i>Contract
-                </button>
-            </li>
-            <li class="nav-item" role="presentation">
-                <button class="nav-link" id="timeline-tab" data-bs-toggle="tab" data-bs-target="#timeline" type="button" role="tab">
-                    <i class="bi bi-clock-history me-1"></i>Timeline
-                </button>
+                </a>
             </li>
         </ul>
         
@@ -346,67 +341,6 @@
                 {% endif %}
             </div>
             
-            <div class="tab-pane fade" id="timeline" role="tabpanel">
-                <div class="timeline">
-                    <div class="timeline-item">
-                        <div class="timeline-marker bg-primary"></div>
-                        <div class="timeline-content">
-                            <h6 class="mb-1">Investment Created</h6>
-                            <small class="text-muted">{{ model.created_at.strftime('%Y-%m-%d %H:%M') if model.created_at else '-' }}</small>
-                            <p class="mb-0 mt-1">Investment of ${{ "{:,.2f}".format(model.amount or 0) }} for {{ model.tickets_purchased }} tickets</p>
-                        </div>
-                    </div>
-                    
-                    {% if model.contract %}
-                    <div class="timeline-item">
-                        <div class="timeline-marker bg-info"></div>
-                        <div class="timeline-content">
-                            <h6 class="mb-1">Contract Generated</h6>
-                            <small class="text-muted">{{ model.contract.created_at.strftime('%Y-%m-%d %H:%M') if model.contract.created_at else '-' }}</small>
-                        </div>
-                    </div>
-                    {% endif %}
-                    
-                    {% if model.contract_signed_at %}
-                    <div class="timeline-item">
-                        <div class="timeline-marker bg-success"></div>
-                        <div class="timeline-content">
-                            <h6 class="mb-1">Contract Signed</h6>
-                            <small class="text-muted">{{ model.contract_signed_at.strftime('%Y-%m-%d %H:%M') }}</small>
-                        </div>
-                    </div>
-                    {% endif %}
-                    
-                    {% for payment in model.payments %}
-                    <div class="timeline-item">
-                        <div class="timeline-marker bg-{{ 'success' if payment.status.value == 'completed' else 'warning' if payment.status.value == 'pending' else 'danger' }}"></div>
-                        <div class="timeline-content">
-                            <h6 class="mb-1">Payment {{ payment.status.value.title() }}</h6>
-                            <small class="text-muted">{{ payment.processed_at.strftime('%Y-%m-%d %H:%M') if payment.processed_at else payment.created_at.strftime('%Y-%m-%d %H:%M') }}</small>
-                            <p class="mb-0 mt-1">${{ "{:,.2f}".format(payment.amount or 0) }} via {{ (payment.payment_method or 'Unknown').replace('_', ' ').title() }}</p>
-                        </div>
-                    </div>
-                    {% endfor %}
-                    
-                    {% if model.status.value == 'completed' %}
-                    <div class="timeline-item">
-                        <div class="timeline-marker bg-success"></div>
-                        <div class="timeline-content">
-                            <h6 class="mb-1">Investment Completed</h6>
-                            <small class="text-muted">{{ model.updated_at.strftime('%Y-%m-%d %H:%M') if model.updated_at else '-' }}</small>
-                        </div>
-                    </div>
-                    {% elif model.status.value == 'cancelled' %}
-                    <div class="timeline-item">
-                        <div class="timeline-marker bg-danger"></div>
-                        <div class="timeline-content">
-                            <h6 class="mb-1">Investment Cancelled</h6>
-                            <small class="text-muted">{{ model.updated_at.strftime('%Y-%m-%d %H:%M') if model.updated_at else '-' }}</small>
-                        </div>
-                    </div>
-                    {% endif %}
-                </div>
-            </div>
         </div>
     </div>
 </div>

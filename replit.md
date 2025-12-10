@@ -3,6 +3,54 @@
 ## Overview
 PACT is a full-stack property investment platform that enables fractional real estate investing through Special Purpose Vehicles (SPVs). The platform handles investor onboarding, KYC verification, property listings, contract management, payment processing, and distribution management.
 
+## Recent Changes (December 2024)
+
+### Admin Panel Enhancements
+- **User Navigation**: User detail page tabs now navigate to dedicated pages for KYC, Investments, Payments, Contracts, Documents, and Wallet
+- **Investment Navigation**: Investment detail page tabs navigate to dedicated Payments and Contracts pages (Timeline tab removed)
+- **Property View Button**: Property admin list now includes View (as investor), Edit, and Investors action buttons
+- **E-Signature Requests**: Click-through to dedicated detail page with timeline, actions, and document viewing
+- **Delete Functionality**: User and Investment delete with full audit logging to AuditLog table
+- **Deleted Items Page**: View all deleted items at /admin/deleted-items with full audit trail
+
+### Investor-Facing Improvements
+- **Property Detail**: Shows featured image, gallery images, and downloadable public documents
+- **Contract Fees**: Only displays 1.5% acquisition fee (investor-facing), hides developer-side fees
+
+### New Routes
+- `/admin/user/<id>/payments` - User payment history
+- `/admin/user/<id>/contracts` - User contracts and e-signature requests
+- `/admin/esign/<id>` - E-signature request detail page
+- `/admin/deleted-items` - Audit trail for deleted records
+- `/property/view/<id>` - Direct property view by ID
+
+## Recent Changes (December 2025)
+
+### Admin Navigation Enhancements
+- User detail tabs (KYC, Investments, Documents, Wallet) now navigate to dedicated pages instead of switching tabs
+- Investment detail tabs for Payments and Contracts navigate to dedicated pages
+- Timeline tab removed from investment detail
+- Added Payments and Contracts navigation links to user profile page
+
+### Property Improvements
+- Added View button to property admin list (opens investor view)
+- Property detail page now displays gallery images and downloadable documents
+- Added quick actions column with View, Edit, and Investors buttons
+
+### E-Signature Requests
+- E-signature requests now navigate to dedicated detail page with admin actions
+- Detail page shows timeline, signer info, and action buttons (send, remind, mark signed)
+
+### Delete Functionality with Audit Logging
+- User delete with full audit trail in AuditLog table
+- Investment delete/cancel with audit logging
+- Deleted items page accessible at /admin/deleted-items
+- All delete actions logged with old_values JSONB for compliance
+
+### Contract Fee Disclosures
+- Contracts now show only investor-facing fees (1.5% acquisition fee)
+- Developer-side fees and commissions hidden from investor contracts
+
 ## Architecture
 
 ### Tech Stack

@@ -349,10 +349,27 @@ class JSONTextAreaField(TextAreaField):
 
 
 class PropertyAdminView(SecureModelView):
-    column_list = ['title', 'property_type', 'funding_target', 'current_funding', 'ticket_price', 'status', 'funding_progress', 'created_at']
+    column_list = ['title', 'property_type', 'funding_target', 'current_funding', 'ticket_price', 'status', 'funding_progress', 'quick_actions', 'created_at']
     column_searchable_list = ['title', 'city', 'country']
     column_filters = ['status', 'property_type', 'created_at']
     form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates']
+    column_labels = {'quick_actions': 'Actions'}
+    
+    def _format_quick_actions(view, context, model, name):
+        html = f'''
+        <div class="btn-group btn-group-sm" role="group">
+            <a href="{url_for('view_property', property_id=model.id)}" target="_blank" class="btn btn-outline-success" title="View as Investor" data-bs-toggle="tooltip">
+                <i class="bi bi-eye"></i>
+            </a>
+            <a href="{url_for('property.edit_view', id=model.id)}" class="btn btn-outline-primary" title="Edit" data-bs-toggle="tooltip">
+                <i class="bi bi-pencil"></i>
+            </a>
+            <a href="{url_for('admin_property_investors', property_id=model.id)}" class="btn btn-outline-info" title="Investors" data-bs-toggle="tooltip">
+                <i class="bi bi-people"></i>
+            </a>
+        </div>
+        '''
+        return Markup(html)
     
     inline_models = [(PropertyDocument, {
         'form_columns': ['id', 'name', 'file_url', 'file_type', 'document_category', 'is_public'],
@@ -389,7 +406,10 @@ class PropertyAdminView(SecureModelView):
             return Markup(f'<div class="progress" style="width:100px;height:20px;"><div class="progress-bar bg-{color}" style="width:{min(progress, 100):.1f}%">{progress:.1f}%</div></div>')
         return "N/A"
     
-    column_formatters = {'funding_progress': _format_funding_progress}
+    column_formatters = {
+        'funding_progress': _format_funding_progress,
+        'quick_actions': _format_quick_actions
+    }
     
     edit_template = 'admin/property_edit.html'
     create_template = 'admin/property_create.html'
@@ -1066,9 +1086,14 @@ class ESignatureRequestAdminView(SecureModelView):
     def _format_quick_actions(view, context, model, name):
         actions_html = '<div class="btn-group btn-group-sm" role="group">'
         
+        actions_html += f'''
+            <a href="{url_for('admin_esign_detail', esign_id=model.id)}" class="btn btn-outline-primary" title="View Details" data-bs-toggle="tooltip">
+                <i class="bi bi-eye"></i>
+            </a>'''
+        
         if model.status.value == 'draft':
             actions_html += f'''
-            <button type="button" class="btn btn-outline-primary" title="Send for Signature" data-bs-toggle="tooltip"
+            <button type="button" class="btn btn-outline-success" title="Send for Signature" data-bs-toggle="tooltip"
                     onclick="if(confirm('Send this document for signature?')) {{ fetch('/api/esign/{model.id}/send', {{method: 'POST'}}).then(() => location.reload()) }}">
                 <i class="bi bi-send"></i>
             </button>'''
@@ -1495,6 +1520,17 @@ def properties_list():
 @app.route('/properties/<slug>')
 def property_detail(slug):
     property = Property.query.filter_by(slug=slug).first_or_404()
+    return render_template('property_detail.html', property=property)
+
+
+@app.route('/property/view/<property_id>')
+@staff_required
+def view_property(property_id):
+    """Admin preview of property (allows viewing unpublished properties)"""
+    property = db.session.get(Property, property_id)
+    if not property:
+        flash('Property not found.', 'danger')
+        return redirect(url_for('property.index_view'))
     return render_template('property_detail.html', property=property)
 
 
@@ -2632,6 +2668,37 @@ def admin_user_wallet(user_id):
     return render_template('admin/user_wallet.html', user=user, wallet=wallet, transactions=transactions, distributions=distributions)
 
 
+@app.route('/admin/user/<user_id>/payments')
+@staff_required
+def admin_user_payments(user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        flash('User not found.', 'danger')
+        return redirect(url_for('user.index_view'))
+    
+    investments = Investment.query.filter_by(investor_id=user_id).all()
+    investment_ids = [inv.id for inv in investments]
+    payments = Payment.query.filter(Payment.investment_id.in_(investment_ids)).order_by(Payment.created_at.desc()).all()
+    
+    logger.info(f"Admin viewed payments for user {user_id}")
+    return render_template('admin/user_payments.html', user=user, payments=payments)
+
+
+@app.route('/admin/user/<user_id>/contracts')
+@staff_required
+def admin_user_contracts(user_id):
+    user = db.session.get(User, user_id)
+    if not user:
+        flash('User not found.', 'danger')
+        return redirect(url_for('user.index_view'))
+    
+    esign_requests = ESignatureRequest.query.filter_by(user_id=user_id).order_by(ESignatureRequest.created_at.desc()).all()
+    contracts = Document.query.filter_by(user_id=user_id, document_type=DocumentType.CONTRACT).order_by(Document.created_at.desc()).all()
+    
+    logger.info(f"Admin viewed contracts for user {user_id}")
+    return render_template('admin/user_contracts.html', user=user, esign_requests=esign_requests, contracts=contracts)
+
+
 @app.route('/admin/property/<property_id>/funding')
 @staff_required
 def admin_property_funding(property_id):
@@ -2683,6 +2750,142 @@ def admin_property_investors(property_id):
     
     logger.info(f"Admin viewed investors for property {property_id}")
     return render_template('admin/property_investors.html', property=property_obj, investors=investors)
+
+
+@app.route('/admin/user/<user_id>/delete', methods=['POST'])
+@admin_required
+def admin_delete_user(user_id):
+    """Delete a user with full audit logging"""
+    user = db.session.get(User, user_id)
+    if not user:
+        flash('User not found.', 'danger')
+        return redirect(url_for('user.index_view'))
+    
+    if user.investments:
+        flash('Cannot delete user with active investments. Please cancel investments first.', 'danger')
+        return redirect(url_for('admin_user_profile', user_id=user_id))
+    
+    try:
+        current_user = get_current_user()
+        
+        old_values = {
+            'id': str(user.id),
+            'email': user.email,
+            'full_name': user.full_name,
+            'phone': user.phone,
+            'role': user.role.value if user.role else None,
+            'investments_count': len(user.investments),
+            'created_at': user.created_at.isoformat() if user.created_at else None,
+            'deleted_at': datetime.utcnow().isoformat()
+        }
+        
+        audit_log = AuditLog(
+            user_id=current_user.id if current_user else None,
+            action='DELETE_USER',
+            entity_type='User',
+            entity_id=user.id,
+            old_values=old_values,
+            new_values={'status': 'deleted', 'deleted_by': current_user.email if current_user else 'system'},
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get('User-Agent', '')
+        )
+        db.session.add(audit_log)
+        db.session.delete(user)
+        db.session.commit()
+        
+        logger.info(f"Admin deleted user {user_id}, logged to audit")
+        flash('User deleted successfully. Record logged to audit trail.', 'success')
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error deleting user {user_id}: {str(e)}")
+        flash(f'Error deleting user: {str(e)}', 'danger')
+        return redirect(url_for('admin_user_profile', user_id=user_id))
+    
+    return redirect(url_for('user.index_view'))
+
+
+@app.route('/admin/investment/<investment_id>/delete', methods=['POST'])
+@admin_required
+def admin_delete_investment(investment_id):
+    """Delete/cancel an investment with full audit logging"""
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        flash('Investment not found.', 'danger')
+        return redirect(url_for('investment.index_view'))
+    
+    if investment.status == InvestmentStatus.COMPLETED:
+        flash('Cannot delete completed investment. Consider refunding instead.', 'danger')
+        return redirect(url_for('investment.details_view', id=investment_id))
+    
+    try:
+        current_user = get_current_user()
+        
+        old_values = {
+            'id': str(investment.id),
+            'reference_number': investment.reference_number,
+            'investor_id': str(investment.investor_id),
+            'investor_name': investment.investor.full_name if investment.investor else None,
+            'investor_email': investment.investor.email if investment.investor else None,
+            'property_id': str(investment.property_id),
+            'property_title': investment.property.title if investment.property else None,
+            'amount': float(investment.amount) if investment.amount else 0,
+            'tickets_purchased': investment.tickets_purchased,
+            'status': investment.status.value,
+            'created_at': investment.created_at.isoformat() if investment.created_at else None,
+            'deleted_at': datetime.utcnow().isoformat()
+        }
+        
+        audit_log = AuditLog(
+            user_id=current_user.id if current_user else None,
+            action='DELETE_INVESTMENT',
+            entity_type='Investment',
+            entity_id=investment.id,
+            old_values=old_values,
+            new_values={'status': 'cancelled', 'cancelled_by': current_user.email if current_user else 'system'},
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get('User-Agent', '')
+        )
+        db.session.add(audit_log)
+        investment.status = InvestmentStatus.CANCELLED
+        db.session.commit()
+        
+        logger.info(f"Admin cancelled/deleted investment {investment_id}, logged to audit")
+        flash('Investment cancelled successfully. Record logged to audit trail.', 'success')
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error cancelling investment {investment_id}: {str(e)}")
+        flash(f'Error cancelling investment: {str(e)}', 'danger')
+        return redirect(url_for('investment.details_view', id=investment_id))
+    
+    return redirect(url_for('investment.index_view'))
+
+
+@app.route('/admin/esign/<esign_id>')
+@staff_required
+def admin_esign_detail(esign_id):
+    """E-Signature request detail page with admin actions"""
+    try:
+        esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
+    except (ValueError, TypeError):
+        flash('Invalid e-signature request.', 'danger')
+        return redirect(url_for('esignaturerequest.index_view'))
+    
+    if not esign:
+        flash('E-signature request not found.', 'danger')
+        return redirect(url_for('esignaturerequest.index_view'))
+    
+    return render_template('admin/esign_detail.html', esign=esign)
+
+
+@app.route('/admin/deleted-items')
+@admin_required
+def admin_deleted_items():
+    """View all deleted items from audit log"""
+    deleted_items = AuditLog.query.filter(
+        AuditLog.action.in_(['DELETE_USER', 'DELETE_INVESTMENT', 'DELETE_PROPERTY', 'DELETE_DOCUMENT'])
+    ).order_by(AuditLog.created_at.desc()).all()
+    
+    return render_template('admin/deleted_items.html', deleted_items=deleted_items)
 
 
 @app.route('/api/stripe/create-checkout', methods=['POST'])

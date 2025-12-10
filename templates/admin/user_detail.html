@@ -51,7 +51,7 @@
                 </button>
             </li>
             <li class="nav-item" role="presentation">
-                <button class="nav-link" id="kyc-tab" data-bs-toggle="tab" data-bs-target="#kyc" type="button" role="tab">
+                <a class="nav-link" href="{{ url_for('admin_user_kyc', user_id=model.id) }}">
                     <i class="bi bi-shield-check me-1"></i>KYC
                     {% if model.kyc %}
                     <span class="badge bg-{{ 'success' if model.kyc.status.value == 'approved' else 'warning' if model.kyc.status.value in ['pending', 'submitted', 'under_review'] else 'danger' }} ms-1">
@@ -60,24 +60,24 @@
                     {% else %}
                     <span class="badge bg-secondary ms-1">Not Started</span>
                     {% endif %}
-                </button>
+                </a>
             </li>
             <li class="nav-item" role="presentation">
-                <button class="nav-link" id="investments-tab" data-bs-toggle="tab" data-bs-target="#investments" type="button" role="tab">
+                <a class="nav-link" href="{{ url_for('admin_user_investments', user_id=model.id) }}">
                     <i class="bi bi-wallet2 me-1"></i>Investments
                     <span class="badge bg-primary ms-1">{{ model.investments|length }}</span>
-                </button>
+                </a>
             </li>
             <li class="nav-item" role="presentation">
-                <button class="nav-link" id="documents-tab" data-bs-toggle="tab" data-bs-target="#documents" type="button" role="tab">
+                <a class="nav-link" href="{{ url_for('admin_user_documents', user_id=model.id) }}">
                     <i class="bi bi-folder me-1"></i>Documents
                     <span class="badge bg-primary ms-1">{{ model.documents|length }}</span>
-                </button>
+                </a>
             </li>
             <li class="nav-item" role="presentation">
-                <button class="nav-link" id="wallet-tab" data-bs-toggle="tab" data-bs-target="#wallet" type="button" role="tab">
+                <a class="nav-link" href="{{ url_for('admin_user_wallet', user_id=model.id) }}">
                     <i class="bi bi-cash-stack me-1"></i>Wallet
-                </button>
+                </a>
             </li>
         </ul>
         
