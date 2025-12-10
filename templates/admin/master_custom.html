@@ -85,12 +85,17 @@
                     <i class="bi bi-pen"></i> E-Signatures
                 </a>
                 
-                <div class="nav-category">Accounting</div>
+                <div class="nav-category">
+                    Accounting
+                    <i class="bi bi-info-circle ms-1" data-bs-toggle="popover" data-bs-trigger="hover focus" data-bs-placement="right" data-bs-content="Manage financial records: Chart of Accounts defines your account structure, Journal Entries record transactions. Use Ledger Exports to export data." style="cursor: help; font-size: 0.75em;"></i>
+                </div>
                 <a href="{{ url_for('account.index_view') }}" class="nav-link {% if 'account' in request.endpoint and 'contract' not in request.endpoint %}active{% endif %}">
                     <i class="bi bi-calculator"></i> Chart of Accounts
+                    <i class="bi bi-info-circle ms-1 text-muted small" data-bs-toggle="popover" data-bs-trigger="hover focus" data-bs-placement="right" data-bs-content="Define account codes like 1100 (Cash), 2100 (Liabilities), 4100 (Revenue). Standard double-entry format." style="cursor: help;"></i>
                 </a>
                 <a href="{{ url_for('journalentry.index_view') }}" class="nav-link {% if 'journalentry' in request.endpoint %}active{% endif %}">
                     <i class="bi bi-journal-bookmark"></i> Journal Entries
+                    <i class="bi bi-info-circle ms-1 text-muted small" data-bs-toggle="popover" data-bs-trigger="hover focus" data-bs-placement="right" data-bs-content="View all financial transactions. Each entry has debit and credit lines that must balance." style="cursor: help;"></i>
                 </a>
                 
                 <div class="nav-category">Settings</div>

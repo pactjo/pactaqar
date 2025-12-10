@@ -169,24 +169,48 @@
                             </div>
                             <div class="card-body">
                                 {% if model.status.value in ['pending', 'contract_sent'] %}
-                                <a href="#" class="btn btn-outline-primary btn-sm mb-2 w-100" data-action="send-contract">
-                                    <i class="bi bi-envelope me-1"></i>Send Contract
-                                </a>
+                                <form action="{{ url_for('admin_investment_action', investment_id=model.id) }}" method="POST" class="mb-2">
+                                    <input type="hidden" name="action" value="send_contract">
+                                    <button type="submit" class="btn btn-outline-primary btn-sm w-100">
+                                        <i class="bi bi-envelope me-1"></i>Send Contract
+                                    </button>
+                                </form>
                                 {% endif %}
+                                
+                                {% if model.status.value in ['pending', 'contract_sent', 'contract_signed', 'payment_pending'] %}
+                                <form action="{{ url_for('admin_investment_action', investment_id=model.id) }}" method="POST" class="mb-2" onsubmit="return confirm('Confirm this investment agreement? This will update status and record in ledger.')">
+                                    <input type="hidden" name="action" value="confirm">
+                                    <button type="submit" class="btn btn-success btn-sm w-100">
+                                        <i class="bi bi-check-circle me-1"></i>Confirm Agreement
+                                    </button>
+                                </form>
+                                {% endif %}
+                                
                                 {% if model.status.value in ['payment_pending', 'contract_signed'] %}
-                                <a href="#" class="btn btn-success btn-sm mb-2 w-100" data-action="confirm-payment">
-                                    <i class="bi bi-check-circle me-1"></i>Confirm Payment
-                                </a>
+                                <form action="{{ url_for('admin_investment_action', investment_id=model.id) }}" method="POST" class="mb-2" onsubmit="return confirm('Mark payment as received?')">
+                                    <input type="hidden" name="action" value="confirm_payment">
+                                    <button type="submit" class="btn btn-primary btn-sm w-100">
+                                        <i class="bi bi-credit-card me-1"></i>Confirm Payment
+                                    </button>
+                                </form>
                                 {% endif %}
-                                {% if model.status.value == 'pending' %}
-                                <a href="#" class="btn btn-outline-danger btn-sm mb-2 w-100" data-action="cancel">
-                                    <i class="bi bi-x-circle me-1"></i>Cancel Investment
-                                </a>
+                                
+                                {% if model.status.value not in ['completed', 'cancelled', 'refunded'] %}
+                                <form action="{{ url_for('admin_investment_action', investment_id=model.id) }}" method="POST" class="mb-2" onsubmit="return confirm('Cancel this investment? This action will be logged.')">
+                                    <input type="hidden" name="action" value="cancel">
+                                    <button type="submit" class="btn btn-outline-danger btn-sm w-100">
+                                        <i class="bi bi-x-circle me-1"></i>Cancel Investment
+                                    </button>
+                                </form>
                                 {% endif %}
+                                
                                 {% if model.status.value == 'completed' %}
-                                <a href="#" class="btn btn-outline-info btn-sm mb-2 w-100" data-action="generate-certificate">
-                                    <i class="bi bi-award me-1"></i>Generate Certificate
-                                </a>
+                                <form action="{{ url_for('admin_investment_action', investment_id=model.id) }}" method="POST" class="mb-2">
+                                    <input type="hidden" name="action" value="generate_certificate">
+                                    <button type="submit" class="btn btn-outline-info btn-sm w-100">
+                                        <i class="bi bi-award me-1"></i>Generate Certificate
+                                    </button>
+                                </form>
                                 {% endif %}
                             </div>
                         </div>

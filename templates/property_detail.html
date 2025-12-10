@@ -14,8 +14,18 @@
     
     <div class="row">
         <div class="col-lg-8">
-            <img src="{{ property.featured_image_url or 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800' }}" 
-                 class="img-fluid rounded-3 mb-4 w-100" style="height: 400px; object-fit: cover;" alt="{{ property.title }}">
+            {% if property.featured_image_url %}
+            <img src="{{ property.featured_image_url }}" 
+                 class="img-fluid rounded-3 mb-4 w-100" style="height: 400px; object-fit: cover;" alt="{{ property.title }}"
+                 onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800'">
+            {% else %}
+            <div class="bg-light rounded-3 mb-4 d-flex align-items-center justify-content-center" style="height: 400px;">
+                <div class="text-center text-muted">
+                    <i class="bi bi-building display-1"></i>
+                    <p class="mt-2">No image available</p>
+                </div>
+            </div>
+            {% endif %}
             
             <div class="d-flex align-items-center mb-3">
                 <span class="badge bg-{{ 'success' if property.status.value == 'funding' else 'primary' }} me-2">
@@ -56,12 +66,14 @@
             {% if property.gallery_images %}
             <div class="card mb-4">
                 <div class="card-body">
-                    <h5>Property Gallery</h5>
+                    <h5><i class="bi bi-images me-2"></i>Property Gallery</h5>
                     <div class="row g-2">
                         {% for image_url in property.gallery_images %}
                         <div class="col-md-4">
-                            <img src="{{ image_url }}" class="img-fluid rounded" style="height: 150px; width: 100%; object-fit: cover;" 
-                                 alt="Property Image" onerror="this.src='https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=400'">
+                            <a href="{{ image_url }}" target="_blank" data-bs-toggle="tooltip" title="Click to view full size">
+                                <img src="{{ image_url }}" class="img-fluid rounded shadow-sm" style="height: 150px; width: 100%; object-fit: cover;" 
+                                     alt="Property Image {{ loop.index }}" onerror="this.style.display='none'">
+                            </a>
                         </div>
                         {% endfor %}
                     </div>

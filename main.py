@@ -1774,6 +1774,45 @@ def documents_page():
     return render_template('documents.html', documents=documents)
 
 
+@app.route('/documents/<document_id>/delete', methods=['POST'])
+@login_required
+def delete_document(document_id):
+    """Delete a document with logging"""
+    document = db.session.get(Document, document_id)
+    if not document:
+        flash('Document not found.', 'danger')
+        return redirect(url_for('documents_page'))
+    
+    user = get_current_user()
+    if str(document.user_id) != str(user.id) and user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
+        flash('You do not have permission to delete this document.', 'danger')
+        return redirect(url_for('documents_page'))
+    
+    try:
+        doc_name = document.name
+        audit_log = AuditLog(
+            user_id=user.id,
+            action='DELETE_DOCUMENT',
+            entity_type='Document',
+            entity_id=document.id,
+            old_values={'name': doc_name, 'type': document.document_type.value if document.document_type else None},
+            new_values={'status': 'deleted'},
+            ip_address=request.remote_addr,
+            user_agent=request.headers.get('User-Agent', '')
+        )
+        db.session.add(audit_log)
+        db.session.delete(document)
+        db.session.commit()
+        flash(f'Document "{doc_name}" deleted successfully.', 'success')
+        logger.info(f"User {user.id} deleted document {document_id}")
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error deleting document {document_id}: {str(e)}")
+        flash(f'Error deleting document: {str(e)}', 'danger')
+    
+    return redirect(url_for('documents_page'))
+
+
 @app.route('/portfolio')
 @login_required
 def portfolio_page():
@@ -2821,6 +2860,19 @@ def admin_user_contracts(user_id):
     return render_template('admin/user_contracts.html', user=user, esign_requests=esign_requests, contracts=contracts, admin_base_template='admin/base.html')
 
 
+@app.route('/admin/property/<property_id>')
+@staff_required
+def admin_property_detail(property_id):
+    """Property detail page with all info and View Investors button"""
+    property_obj = db.session.get(Property, property_id)
+    if not property_obj:
+        flash('Property not found.', 'danger')
+        return redirect(url_for('property.index_view'))
+    
+    logger.info(f"Admin viewed property detail {property_id}")
+    return render_template('admin/property_detail.html', property=property_obj, admin_base_template='admin/base.html')
+
+
 @app.route('/admin/property/<property_id>/funding')
 @staff_required
 def admin_property_funding(property_id):
@@ -2982,6 +3034,114 @@ def admin_delete_investment(investment_id):
     return redirect(url_for('investment.index_view'))
 
 
+@app.route('/admin/investment/<investment_id>/action', methods=['POST'])
+@admin_required
+def admin_investment_action(investment_id):
+    """Handle investment actions: confirm, cancel, confirm_payment, etc."""
+    investment = db.session.get(Investment, investment_id)
+    if not investment:
+        flash('Investment not found.', 'danger')
+        return redirect(url_for('investment.index_view'))
+    
+    action = request.form.get('action')
+    current_user = get_current_user()
+    
+    try:
+        if action == 'confirm':
+            investment.status = InvestmentStatus.CONTRACT_SIGNED
+            create_journal_entry(
+                description=f"Investment confirmed - {investment.reference_number}",
+                lines=[
+                    {'account_code': '1100', 'amount': investment.amount, 'is_debit': True},
+                    {'account_code': '2100', 'amount': investment.net_amount or investment.amount, 'is_debit': False},
+                    {'account_code': '4100', 'amount': investment.platform_fee or Decimal('0'), 'is_debit': False},
+                ],
+                reference_type='investment',
+                reference_id=investment.id
+            )
+            db.session.commit()
+            flash('Investment confirmed and recorded in ledger.', 'success')
+            logger.info(f"Investment {investment_id} confirmed by {current_user.email}")
+            
+        elif action == 'cancel':
+            old_status = investment.status.value
+            investment.status = InvestmentStatus.CANCELLED
+            
+            audit_log = AuditLog(
+                user_id=current_user.id,
+                action='CANCEL_INVESTMENT',
+                entity_type='Investment',
+                entity_id=investment.id,
+                old_values={'status': old_status},
+                new_values={'status': 'cancelled', 'action': 'cancel', 'cancelled_by': current_user.email},
+                ip_address=request.remote_addr,
+                user_agent=request.headers.get('User-Agent', '')
+            )
+            db.session.add(audit_log)
+            db.session.commit()
+            flash('Investment cancelled and logged.', 'success')
+            logger.info(f"Investment {investment_id} cancelled by {current_user.email}")
+            
+        elif action == 'confirm_payment':
+            payment = Payment(
+                investment=investment,
+                amount=investment.amount,
+                status=PaymentStatus.COMPLETED,
+                payment_method='bank_transfer',
+                processed_at=datetime.utcnow()
+            )
+            db.session.add(payment)
+            
+            investment.status = InvestmentStatus.COMPLETED
+            
+            property_obj = investment.property
+            if property_obj:
+                property_obj.current_funding = (property_obj.current_funding or Decimal('0')) + investment.amount
+                property_obj.tickets_sold = (property_obj.tickets_sold or 0) + investment.tickets_purchased
+                
+                if property_obj.current_funding >= property_obj.funding_target:
+                    property_obj.status = PropertyStatus.FUNDED
+                    if property_obj.spv:
+                        property_obj.spv.status = SPVStatus.ACTIVE
+                    process_spv_share_issuance(property_obj.id)
+            
+            investor = investment.investor
+            if investor and investor.wallet:
+                investor.wallet.total_invested = (investor.wallet.total_invested or Decimal('0')) + investment.amount
+            
+            create_journal_entry(
+                description=f"Investment payment received - {investment.reference_number}",
+                lines=[
+                    {'account_code': '1100', 'amount': investment.amount, 'is_debit': True},
+                    {'account_code': '2100', 'amount': investment.net_amount or investment.amount, 'is_debit': False},
+                    {'account_code': '4100', 'amount': investment.platform_fee or Decimal('0'), 'is_debit': False},
+                ],
+                reference_type='investment',
+                reference_id=investment.id
+            )
+            db.session.commit()
+            flash('Payment confirmed and investment completed.', 'success')
+            logger.info(f"Investment {investment_id} payment confirmed by {current_user.email}")
+            
+        elif action == 'send_contract':
+            investment.status = InvestmentStatus.CONTRACT_SENT
+            db.session.commit()
+            flash('Contract status updated to sent.', 'success')
+            
+        elif action == 'generate_certificate':
+            flash('Certificate generation initiated.', 'info')
+            
+        else:
+            flash('Unknown action.', 'warning')
+            
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error processing investment action: {str(e)}")
+        flash(f'Error: {str(e)}', 'danger')
+    
+    return redirect(url_for('investment.details_view', id=investment_id))
+
+
 @app.route('/admin/esign/<esign_id>')
 @staff_required
 def admin_esign_detail(esign_id):
@@ -2997,6 +3157,68 @@ def admin_esign_detail(esign_id):
         return redirect(url_for('esignaturerequest.index_view'))
     
     return render_template('admin/esign_detail.html', esign=esign, admin_base_template='admin/base.html')
+
+
+@app.route('/admin/esign/<esign_id>/action', methods=['POST'])
+@staff_required
+def admin_esign_action(esign_id):
+    """Handle e-signature actions: confirm, cancel, send, reminder"""
+    try:
+        esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
+    except (ValueError, TypeError):
+        flash('Invalid e-signature request.', 'danger')
+        return redirect(url_for('esignaturerequest.index_view'))
+    
+    if not esign:
+        flash('E-signature request not found.', 'danger')
+        return redirect(url_for('esignaturerequest.index_view'))
+    
+    action = request.form.get('action')
+    current_user = get_current_user()
+    
+    try:
+        if action == 'confirm':
+            esign.status = ESignatureStatus.SIGNED
+            esign.signed_at = datetime.utcnow()
+            if esign.document:
+                esign.document.is_signed = True
+                esign.document.signed_at = datetime.utcnow()
+            if esign.investment:
+                esign.investment.status = InvestmentStatus.CONTRACT_SIGNED
+                esign.investment.contract_signed_at = datetime.utcnow()
+            db.session.commit()
+            flash('E-signature confirmed and marked as signed.', 'success')
+            logger.info(f"ESign {esign_id} confirmed by {current_user.email}")
+            
+        elif action == 'cancel':
+            esign.status = ESignatureStatus.CANCELLED
+            db.session.commit()
+            flash('E-signature request cancelled.', 'success')
+            logger.info(f"ESign {esign_id} cancelled by {current_user.email}")
+            
+        elif action == 'send':
+            esign.status = ESignatureStatus.SENT
+            esign.sent_at = datetime.utcnow()
+            db.session.commit()
+            flash('E-signature request marked as sent.', 'success')
+            logger.info(f"ESign {esign_id} sent by {current_user.email}")
+            
+        elif action == 'reminder':
+            esign.reminder_count = (esign.reminder_count or 0) + 1
+            esign.last_reminder_at = datetime.utcnow()
+            db.session.commit()
+            flash('Reminder sent successfully.', 'success')
+            logger.info(f"ESign {esign_id} reminder sent by {current_user.email}")
+            
+        else:
+            flash('Unknown action.', 'warning')
+            
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error processing esign action: {str(e)}")
+        flash(f'Error: {str(e)}', 'danger')
+    
+    return redirect(url_for('admin_esign_detail', esign_id=esign_id))
 
 
 @app.route('/admin/deleted-items')

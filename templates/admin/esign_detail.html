@@ -157,24 +157,36 @@
                 </div>
                 <div class="card-body">
                     {% if esign.status.name == 'DRAFT' %}
-                    <button class="btn btn-primary w-100 mb-2" onclick="sendContract('{{ esign.id }}')">
-                        <i class="bi bi-send me-1"></i>Send to Signer
-                    </button>
+                    <form action="{{ url_for('admin_esign_action', esign_id=esign.id) }}" method="POST" class="mb-2">
+                        <input type="hidden" name="action" value="send">
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="bi bi-send me-1"></i>Send to Signer
+                        </button>
+                    </form>
                     {% endif %}
                     
                     {% if esign.status.name in ['SENT', 'VIEWED'] %}
-                    <button class="btn btn-warning w-100 mb-2" onclick="sendReminder('{{ esign.id }}')">
-                        <i class="bi bi-bell me-1"></i>Send Reminder
-                    </button>
-                    <button class="btn btn-success w-100 mb-2" onclick="markSigned('{{ esign.id }}')">
-                        <i class="bi bi-check-circle me-1"></i>Mark as Signed
-                    </button>
+                    <form action="{{ url_for('admin_esign_action', esign_id=esign.id) }}" method="POST" class="mb-2">
+                        <input type="hidden" name="action" value="reminder">
+                        <button type="submit" class="btn btn-warning w-100">
+                            <i class="bi bi-bell me-1"></i>Send Reminder
+                        </button>
+                    </form>
+                    <form action="{{ url_for('admin_esign_action', esign_id=esign.id) }}" method="POST" class="mb-2" onsubmit="return confirm('Mark this contract as signed?')">
+                        <input type="hidden" name="action" value="confirm">
+                        <button type="submit" class="btn btn-success w-100">
+                            <i class="bi bi-check-circle me-1"></i>Confirm Signed
+                        </button>
+                    </form>
                     {% endif %}
                     
                     {% if esign.status.name not in ['SIGNED', 'CANCELLED', 'EXPIRED'] %}
-                    <button class="btn btn-outline-danger w-100" onclick="cancelRequest('{{ esign.id }}')">
-                        <i class="bi bi-x-circle me-1"></i>Cancel Request
-                    </button>
+                    <form action="{{ url_for('admin_esign_action', esign_id=esign.id) }}" method="POST" onsubmit="return confirm('Cancel this e-signature request?')">
+                        <input type="hidden" name="action" value="cancel">
+                        <button type="submit" class="btn btn-outline-danger w-100">
+                            <i class="bi bi-x-circle me-1"></i>Cancel Request
+                        </button>
+                    </form>
                     {% endif %}
                 </div>
             </div>
