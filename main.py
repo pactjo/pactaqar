@@ -465,6 +465,48 @@ class PropertyAdminView(SecureModelView):
             self.after_model_change(form, model, False)
         return True
     
+    def delete_model(self, model):
+        """Override delete to prevent deletion of properties with investments"""
+        try:
+            investment_count = Investment.query.filter_by(property_id=model.id).count()
+            if investment_count > 0:
+                flash(f'Cannot delete property "{model.title}" - it has {investment_count} investment(s). Cancel or refund investments first.', 'danger')
+                return False
+            
+            current_user = get_current_user()
+            old_values = {
+                'id': str(model.id),
+                'title': model.title,
+                'status': model.status.value if model.status else None,
+                'funding_target': float(model.funding_target) if model.funding_target else 0,
+                'current_funding': float(model.current_funding) if model.current_funding else 0,
+                'created_at': model.created_at.isoformat() if model.created_at else None,
+                'deleted_at': datetime.utcnow().isoformat()
+            }
+            
+            audit_log = AuditLog(
+                user_id=current_user.id if current_user else None,
+                action='DELETE_PROPERTY',
+                entity_type='Property',
+                entity_id=model.id,
+                old_values=old_values,
+                new_values={'status': 'deleted', 'deleted_by': current_user.email if current_user else 'system'},
+                ip_address=request.remote_addr if request else None,
+                user_agent=request.headers.get('User-Agent', '') if request else None
+            )
+            self.session.add(audit_log)
+            self.session.delete(model)
+            self.session.commit()
+            
+            logger.info(f"Admin deleted property {model.id}, logged to audit")
+            return True
+        except Exception as ex:
+            if not self.handle_view_exception(ex):
+                flash(f'Failed to delete record: {str(ex)}', 'error')
+            self.session.rollback()
+            logger.error(f"Error deleting property {model.id}: {str(ex)}")
+            return False
+    
     @action('publish', 'Publish Properties', 'Are you sure you want to publish selected properties?')
     def action_publish(self, ids):
         try:
@@ -2377,6 +2419,86 @@ def view_document(document_id):
         return redirect(url_for('documents'))
 
 
+@app.route('/property-document/<document_id>')
+def view_property_document(document_id):
+    """View/download a property document (public documents accessible without login)"""
+    doc = db.session.get(PropertyDocument, document_id)
+    if not doc:
+        flash('Document not found.', 'danger')
+        return redirect(url_for('properties_list'))
+    
+    if not doc.is_public:
+        user = get_current_user()
+        if not user:
+            flash('Please log in to access this document.', 'warning')
+            return redirect(url_for('login'))
+        if user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF]:
+            has_investment = Investment.query.filter_by(
+                investor_id=user.id,
+                property_id=doc.property_id
+            ).filter(Investment.status.notin_([InvestmentStatus.CANCELLED])).first()
+            if not has_investment:
+                flash('You do not have access to this document.', 'danger')
+                return redirect(url_for('properties_list'))
+    
+    if doc.file_url:
+        if doc.file_url.startswith('/objects/'):
+            try:
+                from storage_service import StorageService
+                storage = StorageService()
+                download_url = storage.get_download_url(doc.file_url)
+                return redirect(download_url)
+            except Exception as e:
+                logger.error(f"Error generating download URL for property document {document_id}: {str(e)}")
+                flash('Error accessing document. Please try again.', 'danger')
+                return redirect(url_for('property_detail', property_id=doc.property_id))
+        else:
+            return redirect(doc.file_url)
+    else:
+        flash('Document content not available.', 'warning')
+        return redirect(url_for('property_detail', property_id=doc.property_id))
+
+
+@app.route('/property-document/<document_id>/download')
+def download_property_document(document_id):
+    """Download a property document"""
+    doc = db.session.get(PropertyDocument, document_id)
+    if not doc:
+        flash('Document not found.', 'danger')
+        return redirect(url_for('properties_list'))
+    
+    if not doc.is_public:
+        user = get_current_user()
+        if not user:
+            flash('Please log in to download this document.', 'warning')
+            return redirect(url_for('login'))
+        if user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF]:
+            has_investment = Investment.query.filter_by(
+                investor_id=user.id,
+                property_id=doc.property_id
+            ).filter(Investment.status.notin_([InvestmentStatus.CANCELLED])).first()
+            if not has_investment:
+                flash('You do not have access to this document.', 'danger')
+                return redirect(url_for('properties_list'))
+    
+    if doc.file_url:
+        if doc.file_url.startswith('/objects/'):
+            try:
+                from storage_service import StorageService
+                storage = StorageService()
+                download_url = storage.get_download_url(doc.file_url)
+                return redirect(download_url)
+            except Exception as e:
+                logger.error(f"Error generating download URL for property document {document_id}: {str(e)}")
+                flash('Error downloading document. Please try again.', 'danger')
+                return redirect(url_for('property_detail', property_id=doc.property_id))
+        else:
+            return redirect(doc.file_url)
+    else:
+        flash('Document content not available.', 'warning')
+        return redirect(url_for('property_detail', property_id=doc.property_id))
+
+
 @app.route('/api/kyc/<kyc_id>/approve', methods=['POST'])
 @admin_required
 def api_approve_kyc(kyc_id):
@@ -2524,7 +2646,7 @@ def admin_user_profile(user_id):
         flash('User not found.', 'danger')
         return redirect(url_for('user.index_view'))
     logger.info(f"Admin viewed user {user_id} profile")
-    return render_template('admin/user_profile.html', user=user)
+    return render_template('admin/user_profile.html', user=user, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/user/<user_id>/kyc', methods=['GET', 'POST'])
@@ -2578,7 +2700,7 @@ def admin_user_kyc(user_id):
         return redirect(url_for('admin_user_kyc', user_id=user_id))
     
     logger.info(f"Admin viewed KYC for user {user_id}")
-    return render_template('admin/user_kyc.html', user=user, kyc=kyc)
+    return render_template('admin/user_kyc.html', user=user, kyc=kyc, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/user/<user_id>/investments')
@@ -2591,7 +2713,7 @@ def admin_user_investments(user_id):
     
     investments = Investment.query.filter_by(investor_id=user_id).order_by(Investment.created_at.desc()).all()
     logger.info(f"Admin viewed investments for user {user_id}")
-    return render_template('admin/user_investments.html', user=user, investments=investments)
+    return render_template('admin/user_investments.html', user=user, investments=investments, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/user/<user_id>/documents', methods=['GET', 'POST'])
@@ -2642,7 +2764,7 @@ def admin_user_documents(user_id):
     
     documents = Document.query.filter_by(user_id=user_id).order_by(Document.created_at.desc()).all()
     logger.info(f"Admin viewed documents for user {user_id}")
-    return render_template('admin/user_documents.html', user=user, documents=documents)
+    return render_template('admin/user_documents.html', user=user, documents=documents, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/user/<user_id>/wallet')
@@ -2665,7 +2787,7 @@ def admin_user_wallet(user_id):
         distributions.extend(payouts)
     
     logger.info(f"Admin viewed wallet for user {user_id}")
-    return render_template('admin/user_wallet.html', user=user, wallet=wallet, transactions=transactions, distributions=distributions)
+    return render_template('admin/user_wallet.html', user=user, wallet=wallet, transactions=transactions, distributions=distributions, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/user/<user_id>/payments')
@@ -2681,7 +2803,7 @@ def admin_user_payments(user_id):
     payments = Payment.query.filter(Payment.investment_id.in_(investment_ids)).order_by(Payment.created_at.desc()).all()
     
     logger.info(f"Admin viewed payments for user {user_id}")
-    return render_template('admin/user_payments.html', user=user, payments=payments)
+    return render_template('admin/user_payments.html', user=user, payments=payments, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/user/<user_id>/contracts')
@@ -2696,7 +2818,7 @@ def admin_user_contracts(user_id):
     contracts = Document.query.filter_by(user_id=user_id, document_type=DocumentType.CONTRACT).order_by(Document.created_at.desc()).all()
     
     logger.info(f"Admin viewed contracts for user {user_id}")
-    return render_template('admin/user_contracts.html', user=user, esign_requests=esign_requests, contracts=contracts)
+    return render_template('admin/user_contracts.html', user=user, esign_requests=esign_requests, contracts=contracts, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/property/<property_id>/funding')
@@ -2714,7 +2836,7 @@ def admin_property_funding(property_id):
         funding_progress = (float(property_obj.current_funding or 0) / float(property_obj.funding_target)) * 100
     
     logger.info(f"Admin viewed funding for property {property_id}")
-    return render_template('admin/property_funding.html', property=property_obj, investments=investments, funding_progress=funding_progress)
+    return render_template('admin/property_funding.html', property=property_obj, investments=investments, funding_progress=funding_progress, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/property/<property_id>/documents')
@@ -2727,7 +2849,7 @@ def admin_property_documents(property_id):
     
     documents = PropertyDocument.query.filter_by(property_id=property_id).order_by(PropertyDocument.created_at.desc()).all()
     logger.info(f"Admin viewed documents for property {property_id}")
-    return render_template('admin/property_documents.html', property=property_obj, documents=documents)
+    return render_template('admin/property_documents.html', property=property_obj, documents=documents, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/property/<property_id>/investors')
@@ -2749,7 +2871,7 @@ def admin_property_investors(property_id):
         })
     
     logger.info(f"Admin viewed investors for property {property_id}")
-    return render_template('admin/property_investors.html', property=property_obj, investors=investors)
+    return render_template('admin/property_investors.html', property=property_obj, investors=investors, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/user/<user_id>/delete', methods=['POST'])
@@ -2874,7 +2996,7 @@ def admin_esign_detail(esign_id):
         flash('E-signature request not found.', 'danger')
         return redirect(url_for('esignaturerequest.index_view'))
     
-    return render_template('admin/esign_detail.html', esign=esign)
+    return render_template('admin/esign_detail.html', esign=esign, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/deleted-items')
@@ -2885,7 +3007,7 @@ def admin_deleted_items():
         AuditLog.action.in_(['DELETE_USER', 'DELETE_INVESTMENT', 'DELETE_PROPERTY', 'DELETE_DOCUMENT'])
     ).order_by(AuditLog.created_at.desc()).all()
     
-    return render_template('admin/deleted_items.html', deleted_items=deleted_items)
+    return render_template('admin/deleted_items.html', deleted_items=deleted_items, admin_base_template='admin/base.html')
 
 
 @app.route('/api/stripe/create-checkout', methods=['POST'])
@@ -3635,7 +3757,7 @@ def admin_page_editor(page_id):
     if not page:
         flash('Page not found.', 'danger')
         return redirect(url_for('admin.index'))
-    return render_template('admin/page_editor.html', page=page)
+    return render_template('admin/page_editor.html', page=page, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/pages')
@@ -3645,7 +3767,7 @@ def admin_pages():
     pages = Page.query.order_by(Page.updated_at.desc()).all()
     form_submissions = FormSubmission.query.order_by(FormSubmission.submitted_at.desc()).limit(50).all()
     form_count = FormSubmission.query.filter_by(is_read=False).count()
-    return render_template('admin/pages.html', pages=pages, form_submissions=form_submissions, form_count=form_count)
+    return render_template('admin/pages.html', pages=pages, form_submissions=form_submissions, form_count=form_count, admin_base_template='admin/base.html')
 
 
 @app.route('/admin/edit-homepage')
@@ -3663,7 +3785,7 @@ def admin_edit_homepage():
         )
         db.session.add(homepage)
         db.session.commit()
-    return render_template('admin/page_editor.html', page=homepage, is_homepage=True)
+    return render_template('admin/page_editor.html', page=homepage, is_homepage=True, admin_base_template='admin/base.html')
 
 
 def get_homepage_template():
