@@ -775,6 +775,24 @@ class ESignatureStatus(enum.Enum):
     EXPIRED = "expired"
 
 
+class DeletedItems(db.Model):
+    """Tracks deleted records for audit and recovery purposes"""
+    __tablename__ = 'deleted_items'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    item_type = Column(String(50), nullable=False)
+    item_id = Column(String(100), nullable=False)
+    item_data = Column(JSONB, nullable=True)
+    deleted_at = Column(DateTime, default=func.current_timestamp())
+    deleted_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
+    reason = Column(JSONB, nullable=True)
+    
+    deleter = relationship("User")
+    
+    def __repr__(self):
+        return f"<DeletedItems {self.item_type}:{self.item_id}>"
+
+
 class ESignatureRequest(db.Model):
     __tablename__ = 'esignature_requests'
     

@@ -33,7 +33,8 @@ from models import (
     Distribution, DistributionType, DistributionPayout, Account, JournalEntry, JournalLine,
     Event, FeesConfig, LedgerExport, AuditLog, Notification, Page, FormSubmission, SiteSettings,
     PerformanceWaterfall, ContractAgreement, ContractAgreementType, LegalAppendix, LegalAppendixType,
-    PropertyDocument, FileAttachment, FileAttachmentType, ESignatureStatus, ESignatureRequest
+    PropertyDocument, FileAttachment, FileAttachmentType, ESignatureStatus, ESignatureRequest,
+    DeletedItems
 )
 from werkzeug.utils import secure_filename
 
@@ -318,6 +319,58 @@ class UserAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
+    
+    def delete_model(self, model):
+        """Override delete to log deleted users to DeletedItems and AuditLog"""
+        try:
+            current_user = get_current_user()
+            user_data = {
+                'id': str(model.id),
+                'email': model.email,
+                'first_name': model.first_name,
+                'last_name': model.last_name,
+                'role': model.role.value if model.role else None,
+                'is_active': model.is_active,
+                'created_at': model.created_at.isoformat() if model.created_at else None,
+                'deleted_at': datetime.utcnow().isoformat()
+            }
+            
+            Investment.query.filter_by(investor_id=model.id).update({'investor_id': None}, synchronize_session=False)
+            Document.query.filter_by(user_id=model.id).update({'user_id': None}, synchronize_session=False)
+            
+            deleted_item = DeletedItems(
+                item_type='user',
+                item_id=str(model.id),
+                item_data=user_data,
+                deleted_by=current_user.id if current_user else None,
+                reason={'by': current_user.email if current_user else 'system', 'action': 'admin_delete'}
+            )
+            self.session.add(deleted_item)
+            
+            audit_log = AuditLog(
+                user_id=current_user.id if current_user else None,
+                action='DELETE_USER',
+                entity_type='User',
+                entity_id=model.id,
+                old_values=user_data,
+                new_values={'status': 'deleted', 'deleted_by': current_user.email if current_user else 'system'},
+                ip_address=request.remote_addr if request else None,
+                user_agent=request.headers.get('User-Agent', '') if request else None
+            )
+            self.session.add(audit_log)
+            
+            self.session.delete(model)
+            self.session.commit()
+            
+            logger.info(f"Admin deleted user {model.id} ({model.email}), logged to DeletedItems and AuditLog")
+            flash(f'User {model.email} deleted and logged successfully.', 'success')
+            return True
+        except Exception as ex:
+            if not self.handle_view_exception(ex):
+                flash(f'Failed to delete user: {str(ex)}', 'error')
+            self.session.rollback()
+            logger.error(f"Error deleting user {model.id}: {str(ex)}")
+            return False
 
 
 from wtforms import TextAreaField, StringField
@@ -487,6 +540,15 @@ class PropertyAdminView(SecureModelView):
                 'deleted_at': datetime.utcnow().isoformat()
             }
             
+            deleted_item = DeletedItems(
+                item_type='property',
+                item_id=str(model.id),
+                item_data=old_values,
+                deleted_by=current_user.id if current_user else None,
+                reason={'by': current_user.email if current_user else 'system', 'action': 'admin_delete'}
+            )
+            self.session.add(deleted_item)
+            
             audit_log = AuditLog(
                 user_id=current_user.id if current_user else None,
                 action='DELETE_PROPERTY',
@@ -501,7 +563,8 @@ class PropertyAdminView(SecureModelView):
             self.session.delete(model)
             self.session.commit()
             
-            logger.info(f"Admin deleted property {model.id}, logged to audit")
+            logger.info(f"Admin deleted property {model.id}, logged to DeletedItems and AuditLog")
+            flash(f'Property "{model.title}" deleted and logged successfully.', 'success')
             return True
         except Exception as ex:
             if not self.handle_view_exception(ex):
