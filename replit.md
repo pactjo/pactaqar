@@ -26,6 +26,19 @@ PACT is a full-stack property investment platform that enables fractional real e
 
 ## Recent Changes (December 2025)
 
+### Admin Template Updates (Latest)
+- **user_detail.html**: Navigation buttons for Profile, KYC, Investments, Documents, Wallet with proper routing
+- **property_detail.html**: View Investors button, Funding, Documents, Settings navigation tabs
+- **investment_detail.html**: Functional Confirm/Cancel forms that update status and create ledger entries
+- **documents.html**: View, Download, Delete buttons with audit logging
+- **master_custom.html**: Info popovers on Accounting section explaining Chart of Accounts and Journal Entries
+- **esign_detail.html**: Action buttons (Send, Remind, Confirm Signed, Cancel) with proper form submissions
+- **property_detail.html (investor)**: Enhanced image gallery with clickable thumbnails and document rendering with file type icons
+
+### Critical Bug Fixes
+- Payment confirmation now triggers SPV activation and share issuance when funding target is reached
+- E-signature actions properly update document signed status and investment contract_signed_at
+
 ### Admin Navigation Enhancements
 - User detail tabs (KYC, Investments, Documents, Wallet) now navigate to dedicated pages instead of switching tabs
 - Investment detail tabs for Payments and Contracts navigate to dedicated pages
