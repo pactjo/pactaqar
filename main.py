@@ -323,6 +323,11 @@ class UserAdminView(SecureModelView):
     def delete_model(self, model):
         """Override delete to log deleted users to DeletedItems and AuditLog"""
         try:
+            investment_count = Investment.query.filter_by(investor_id=model.id).count()
+            if investment_count > 0:
+                flash(f'Cannot delete user "{model.email}" - they have {investment_count} investment(s). Cancel or refund investments first.', 'danger')
+                return False
+            
             current_user = get_current_user()
             user_data = {
                 'id': str(model.id),
@@ -334,9 +339,6 @@ class UserAdminView(SecureModelView):
                 'created_at': model.created_at.isoformat() if model.created_at else None,
                 'deleted_at': datetime.utcnow().isoformat()
             }
-            
-            Investment.query.filter_by(investor_id=model.id).update({'investor_id': None}, synchronize_session=False)
-            Document.query.filter_by(user_id=model.id).update({'user_id': None}, synchronize_session=False)
             
             deleted_item = DeletedItems(
                 item_type='user',
