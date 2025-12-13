@@ -410,7 +410,7 @@ class PropertyAdminView(SecureModelView):
     column_list = ['title', 'property_type', 'funding_target', 'current_funding', 'ticket_price', 'status', 'funding_progress', 'quick_actions', 'created_at']
     column_searchable_list = ['title', 'city', 'country']
     column_filters = ['status', 'property_type', 'created_at']
-    form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates']
+    form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates', 'media_files', 'uploaded_documents']
     column_labels = {'quick_actions': 'Actions'}
     
     def _format_quick_actions(view, context, model, name):
