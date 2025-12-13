@@ -1632,7 +1632,26 @@ def properties_list():
 @app.route('/properties/<slug>')
 def property_detail(slug):
     property = Property.query.filter_by(slug=slug).first_or_404()
-    return render_template('property_detail.html', property=property)
+    
+    featured_media = PropertyMedia.query.filter_by(
+        property_id=property.id,
+        media_type=PropertyMediaType.FEATURED_IMAGE,
+        is_active=True
+    ).order_by(PropertyMedia.created_at.desc()).first()
+    
+    gallery_media = PropertyMedia.query.filter_by(
+        property_id=property.id,
+        media_type=PropertyMediaType.GALLERY_IMAGE,
+        is_active=True
+    ).order_by(PropertyMedia.display_order, PropertyMedia.created_at.desc()).all()
+    
+    featured_image = featured_media.file_url if featured_media else property.featured_image_url
+    gallery_images = [m.file_url for m in gallery_media] if gallery_media else property.gallery_images
+    
+    return render_template('property_detail.html', 
+                          property=property,
+                          featured_image=featured_image,
+                          gallery_images=gallery_images)
 
 
 @app.route('/property/view/<property_id>')
@@ -1643,7 +1662,26 @@ def view_property(property_id):
     if not property:
         flash('Property not found.', 'danger')
         return redirect(url_for('property.index_view'))
-    return render_template('property_detail.html', property=property)
+    
+    featured_media = PropertyMedia.query.filter_by(
+        property_id=property.id,
+        media_type=PropertyMediaType.FEATURED_IMAGE,
+        is_active=True
+    ).order_by(PropertyMedia.created_at.desc()).first()
+    
+    gallery_media = PropertyMedia.query.filter_by(
+        property_id=property.id,
+        media_type=PropertyMediaType.GALLERY_IMAGE,
+        is_active=True
+    ).order_by(PropertyMedia.display_order, PropertyMedia.created_at.desc()).all()
+    
+    featured_image = featured_media.file_url if featured_media else property.featured_image_url
+    gallery_images = [m.file_url for m in gallery_media] if gallery_media else property.gallery_images
+    
+    return render_template('property_detail.html', 
+                          property=property,
+                          featured_image=featured_image,
+                          gallery_images=gallery_images)
 
 
 @app.route('/invest/<property_id>', methods=['GET', 'POST'])

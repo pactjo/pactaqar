@@ -14,7 +14,11 @@
     
     <div class="row">
         <div class="col-lg-8">
-            {% if property.featured_image_url %}
+            {% if featured_image %}
+            <img src="{{ featured_image }}" 
+                 class="img-fluid rounded-3 mb-4 w-100" style="height: 400px; object-fit: cover;" alt="{{ property.title }}"
+                 onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800'">
+            {% elif property.featured_image_url %}
             <img src="{{ property.featured_image_url }}" 
                  class="img-fluid rounded-3 mb-4 w-100" style="height: 400px; object-fit: cover;" alt="{{ property.title }}"
                  onerror="this.onerror=null; this.src='https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800'">
@@ -63,12 +67,12 @@
             </div>
             {% endif %}
             
-            {% if property.gallery_images %}
+            {% if gallery_images %}
             <div class="card mb-4">
                 <div class="card-body">
                     <h5><i class="bi bi-images me-2"></i>Property Gallery</h5>
                     <div class="row g-2">
-                        {% for image_url in property.gallery_images %}
+                        {% for image_url in gallery_images %}
                         <div class="col-md-4">
                             <a href="{{ image_url }}" target="_blank" data-bs-toggle="tooltip" title="Click to view full size">
                                 <img src="{{ image_url }}" class="img-fluid rounded shadow-sm" style="height: 150px; width: 100%; object-fit: cover;" 
