@@ -685,6 +685,46 @@ class LegalAppendix(db.Model):
         return f"<LegalAppendix {self.title}>"
 
 
+class PropertyMediaType(enum.Enum):
+    FEATURED_IMAGE = "featured_image"
+    GALLERY_IMAGE = "gallery_image"
+    DOCUMENT = "document"
+
+
+class PropertyMedia(db.Model):
+    """Track all media files uploaded via admin for properties"""
+    __tablename__ = 'property_media'
+    
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    property_id = Column(UUID(as_uuid=True), ForeignKey('properties.id', ondelete='CASCADE'), nullable=False)
+    media_type = Column(Enum(PropertyMediaType), nullable=False)
+    original_filename = Column(String(255), nullable=False)
+    stored_filename = Column(String(255), nullable=False)
+    file_url = Column(String(500), nullable=False)
+    mime_type = Column(String(100), nullable=True)
+    file_size = Column(Integer, nullable=True)
+    display_order = Column(Integer, default=0)
+    is_active = Column(Boolean, default=True)
+    uploaded_via_admin = Column(Boolean, default=True)
+    uploaded_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
+    created_at = Column(DateTime, default=func.current_timestamp())
+    
+    parent_property = relationship("Property", backref="media_files")
+    uploader = relationship("User")
+    
+    def get_is_image(self):
+        return self.mime_type and self.mime_type.startswith('image/')
+    
+    def get_file_extension(self):
+        if self.original_filename:
+            parts = self.original_filename.rsplit('.', 1)
+            return parts[-1].lower() if len(parts) > 1 else ''
+        return ''
+    
+    def __repr__(self):
+        return f"<PropertyMedia {self.media_type.value}: {self.original_filename}>"
+
+
 class PropertyDocument(db.Model):
     __tablename__ = 'property_documents'
     
@@ -696,10 +736,11 @@ class PropertyDocument(db.Model):
     file_size = Column(Integer, nullable=True)
     document_category = Column(String(100), nullable=True)
     is_public = Column(Boolean, default=False)
+    uploaded_via_admin = Column(Boolean, default=True)
     uploaded_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
     created_at = Column(DateTime, default=func.current_timestamp())
     
-    property = relationship("Property", backref="uploaded_documents")
+    parent_property = relationship("Property", backref="uploaded_documents")
     uploader = relationship("User")
     
     def __repr__(self):

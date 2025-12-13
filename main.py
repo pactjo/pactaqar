@@ -34,7 +34,7 @@ from models import (
     Event, FeesConfig, LedgerExport, AuditLog, Notification, Page, FormSubmission, SiteSettings,
     PerformanceWaterfall, ContractAgreement, ContractAgreementType, LegalAppendix, LegalAppendixType,
     PropertyDocument, FileAttachment, FileAttachmentType, ESignatureStatus, ESignatureRequest,
-    DeletedItems
+    DeletedItems, PropertyMedia, PropertyMediaType
 )
 from werkzeug.utils import secure_filename
 
@@ -485,9 +485,7 @@ class PropertyAdminView(SecureModelView):
             
             publish_after_save = request.form.get('publish_after_save')
             if publish_after_save:
-                model.status = PropertyStatus.PUBLISHED
-                if not model.published_at:
-                    model.published_at = datetime.utcnow()
+                flash('New properties must first be saved as draft. Upload images then publish.', 'warning')
             
             self.session.add(model)
             self.session.commit()
@@ -509,9 +507,13 @@ class PropertyAdminView(SecureModelView):
             
             publish_after_save = request.form.get('publish_after_save')
             if publish_after_save and model.status == PropertyStatus.DRAFT:
-                model.status = PropertyStatus.PUBLISHED
-                if not model.published_at:
-                    model.published_at = datetime.utcnow()
+                validation_errors = validate_property_media_for_publish(model.id)
+                if validation_errors:
+                    flash('Cannot publish: ' + '; '.join(validation_errors), 'error')
+                else:
+                    model.status = PropertyStatus.PUBLISHED
+                    if not model.published_at:
+                        model.published_at = datetime.utcnow()
             
             self.session.commit()
         except Exception as ex:
@@ -1954,6 +1956,14 @@ def api_publish_property(property_id):
     property = db.session.get(Property, property_id)
     if not property:
         return jsonify({'error': 'Property not found'}), 404
+    
+    validation_errors = validate_property_media_for_publish(uuid.UUID(property_id))
+    if validation_errors:
+        return jsonify({
+            'error': 'Property cannot be published due to validation errors',
+            'validation_errors': validation_errors,
+            'message': 'Please upload required images via admin backend before publishing'
+        }), 400
     
     property.status = PropertyStatus.PUBLISHED
     property.published_at = datetime.utcnow()
@@ -4639,6 +4649,237 @@ def api_delete_file_attachment(attachment_id):
     db.session.commit()
     
     return jsonify({'success': True})
+
+
+ALLOWED_IMAGE_EXTENSIONS = {'jpg', 'jpeg', 'png', 'webp'}
+ALLOWED_DOCUMENT_EXTENSIONS = {'pdf', 'doc', 'docx', 'xls', 'xlsx', 'txt'}
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
+
+
+def allowed_file(filename, file_type='image'):
+    """Check if file extension is allowed"""
+    if '.' not in filename:
+        return False
+    ext = filename.rsplit('.', 1)[1].lower()
+    if file_type == 'image':
+        return ext in ALLOWED_IMAGE_EXTENSIONS
+    elif file_type == 'document':
+        return ext in ALLOWED_DOCUMENT_EXTENSIONS
+    return ext in ALLOWED_IMAGE_EXTENSIONS | ALLOWED_DOCUMENT_EXTENSIONS
+
+
+def validate_property_media_for_publish(property_id):
+    """Validate that property has all required media uploaded via admin"""
+    errors = []
+    
+    featured_image = PropertyMedia.query.filter_by(
+        property_id=property_id,
+        media_type=PropertyMediaType.FEATURED_IMAGE,
+        is_active=True,
+        uploaded_via_admin=True
+    ).first()
+    
+    if not featured_image:
+        errors.append("Featured image must be uploaded via admin")
+    
+    gallery_images = PropertyMedia.query.filter_by(
+        property_id=property_id,
+        media_type=PropertyMediaType.GALLERY_IMAGE,
+        is_active=True,
+        uploaded_via_admin=True
+    ).all()
+    
+    if len(gallery_images) < 1:
+        errors.append("At least one gallery image must be uploaded via admin")
+    
+    return errors
+
+
+@app.route('/api/properties/<property_id>/media/upload', methods=['POST'])
+@admin_required
+def api_upload_property_media(property_id):
+    """Upload media file for a property (featured image, gallery, or document)"""
+    if not property_id or property_id == 'None':
+        return jsonify({'error': 'Invalid property ID. Save property as draft first.'}), 400
+    
+    try:
+        property_uuid = uuid.UUID(property_id)
+    except ValueError:
+        return jsonify({'error': 'Invalid property ID format'}), 400
+    
+    property_obj = db.session.get(Property, property_uuid)
+    if not property_obj:
+        return jsonify({'error': 'Property not found'}), 404
+    
+    if 'file' not in request.files:
+        return jsonify({'error': 'No file provided'}), 400
+    
+    file = request.files['file']
+    if file.filename == '':
+        return jsonify({'error': 'No file selected'}), 400
+    
+    media_type_str = request.form.get('media_type', 'gallery_image')
+    
+    try:
+        media_type = PropertyMediaType(media_type_str)
+    except ValueError:
+        return jsonify({'error': f'Invalid media type: {media_type_str}'}), 400
+    
+    file_type = 'image' if media_type in [PropertyMediaType.FEATURED_IMAGE, PropertyMediaType.GALLERY_IMAGE] else 'document'
+    
+    if not allowed_file(file.filename, file_type):
+        allowed_exts = ALLOWED_IMAGE_EXTENSIONS if file_type == 'image' else ALLOWED_DOCUMENT_EXTENSIONS
+        return jsonify({'error': f'File type not allowed. Allowed types: {", ".join(allowed_exts)}'}), 400
+    
+    original_filename = file.filename
+    filename = secure_filename(original_filename)
+    unique_filename = f"property_{property_id}_{secrets.token_hex(8)}_{filename}"
+    
+    upload_folder = os.path.join('static', 'uploads', 'properties', str(property_id))
+    os.makedirs(upload_folder, exist_ok=True)
+    
+    file_path = os.path.join(upload_folder, unique_filename)
+    file.save(file_path)
+    
+    file_size = os.path.getsize(file_path)
+    if file_size > MAX_FILE_SIZE:
+        os.remove(file_path)
+        return jsonify({'error': f'File too large. Maximum size is {MAX_FILE_SIZE // (1024*1024)}MB'}), 400
+    
+    mime_type = file.content_type or 'application/octet-stream'
+    file_url = url_for('serve_property_media', property_id=property_id, filename=unique_filename, _external=True)
+    
+    if media_type == PropertyMediaType.FEATURED_IMAGE:
+        PropertyMedia.query.filter_by(
+            property_id=property_uuid,
+            media_type=PropertyMediaType.FEATURED_IMAGE
+        ).update({'is_active': False})
+    
+    current_user = get_current_user()
+    display_order = PropertyMedia.query.filter_by(
+        property_id=property_uuid,
+        media_type=media_type
+    ).count()
+    
+    media = PropertyMedia(
+        property_id=property_uuid,
+        media_type=media_type,
+        original_filename=original_filename,
+        stored_filename=unique_filename,
+        file_url=file_url,
+        mime_type=mime_type,
+        file_size=file_size,
+        display_order=display_order,
+        is_active=True,
+        uploaded_via_admin=True,
+        uploaded_by=current_user.id if current_user else None
+    )
+    db.session.add(media)
+    
+    if media_type == PropertyMediaType.FEATURED_IMAGE:
+        property_obj.featured_image_url = file_url
+    elif media_type == PropertyMediaType.GALLERY_IMAGE:
+        gallery = property_obj.gallery_images or []
+        if isinstance(gallery, str):
+            try:
+                gallery = json.loads(gallery)
+            except:
+                gallery = []
+        gallery.append(file_url)
+        property_obj.gallery_images = gallery
+    
+    db.session.commit()
+    
+    return jsonify({
+        'success': True,
+        'media': {
+            'id': str(media.id),
+            'filename': media.original_filename,
+            'url': media.file_url,
+            'size': media.file_size,
+            'type': media.media_type.value,
+            'mime_type': media.mime_type
+        }
+    })
+
+
+@app.route('/api/properties/<property_id>/media', methods=['GET'])
+@admin_required
+def api_list_property_media(property_id):
+    """List all media files for a property"""
+    property_obj = db.session.get(Property, uuid.UUID(property_id))
+    if not property_obj:
+        return jsonify({'error': 'Property not found'}), 404
+    
+    media_type_str = request.args.get('media_type')
+    
+    query = PropertyMedia.query.filter_by(
+        property_id=uuid.UUID(property_id),
+        is_active=True
+    )
+    
+    if media_type_str:
+        try:
+            media_type = PropertyMediaType(media_type_str)
+            query = query.filter_by(media_type=media_type)
+        except ValueError:
+            pass
+    
+    media_files = query.order_by(PropertyMedia.display_order, PropertyMedia.created_at.desc()).all()
+    
+    return jsonify([{
+        'id': str(m.id),
+        'filename': m.original_filename,
+        'url': m.file_url,
+        'size': m.file_size,
+        'type': m.media_type.value,
+        'mime_type': m.mime_type,
+        'uploaded_via_admin': m.uploaded_via_admin,
+        'created_at': m.created_at.isoformat() if m.created_at else None
+    } for m in media_files])
+
+
+@app.route('/api/properties/<property_id>/media/<media_id>', methods=['DELETE'])
+@admin_required
+def api_delete_property_media(property_id, media_id):
+    """Delete a property media file"""
+    media = PropertyMedia.query.filter_by(
+        id=uuid.UUID(media_id),
+        property_id=uuid.UUID(property_id)
+    ).first()
+    
+    if not media:
+        return jsonify({'error': 'Media not found'}), 404
+    
+    file_path = os.path.join('static', 'uploads', 'properties', property_id, media.stored_filename)
+    if os.path.exists(file_path):
+        os.remove(file_path)
+    
+    property_obj = db.session.get(Property, uuid.UUID(property_id))
+    
+    if media.media_type == PropertyMediaType.FEATURED_IMAGE and property_obj:
+        property_obj.featured_image_url = None
+    elif media.media_type == PropertyMediaType.GALLERY_IMAGE and property_obj:
+        gallery = property_obj.gallery_images or []
+        if isinstance(gallery, str):
+            try:
+                gallery = json.loads(gallery)
+            except:
+                gallery = []
+        if media.file_url in gallery:
+            gallery.remove(media.file_url)
+        property_obj.gallery_images = gallery
+    
+    db.session.delete(media)
+    db.session.commit()
+    
+    return jsonify({'success': True})
+
+
+@app.route('/uploads/properties/<property_id>/<filename>')
+def serve_property_media(property_id, filename):
+    """Serve property media files"""
+    return send_from_directory(os.path.join('static', 'uploads', 'properties', property_id), filename)
 
 
 @app.route('/api/contracts/generate/<investment_id>', methods=['POST'])
