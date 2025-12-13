@@ -1626,7 +1626,16 @@ def properties_list():
     properties = Property.query.filter(
         Property.status.in_([PropertyStatus.PUBLISHED, PropertyStatus.FUNDING])
     ).order_by(Property.created_at.desc()).paginate(page=page, per_page=12)
-    return render_template('properties.html', properties=properties)
+    
+    property_ids = [p.id for p in properties.items]
+    featured_media = PropertyMedia.query.filter(
+        PropertyMedia.property_id.in_(property_ids),
+        PropertyMedia.media_type == PropertyMediaType.FEATURED_IMAGE,
+        PropertyMedia.is_active == True
+    ).all()
+    featured_images = {m.property_id: m.file_url for m in featured_media}
+    
+    return render_template('properties.html', properties=properties, featured_images=featured_images)
 
 
 @app.route('/properties/<slug>')

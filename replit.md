@@ -38,6 +38,7 @@ PACT is a full-stack property investment platform that enables fractional real e
 ### Critical Bug Fixes
 - Payment confirmation now triggers SPV activation and share issuance when funding target is reached
 - E-signature actions properly update document signed status and investment contract_signed_at
+- Properties list page now loads featured images from PropertyMedia table (investor view displays admin-uploaded images)
 
 ### Admin Navigation Enhancements
 - User detail tabs (KYC, Investments, Documents, Wallet) now navigate to dedicated pages instead of switching tabs
