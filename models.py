@@ -710,6 +710,8 @@ class PropertyMedia(db.Model):
     uploaded_via_admin = Column(Boolean, default=True)
     uploaded_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
     created_at = Column(DateTime, default=func.current_timestamp())
+    locked_at = Column(DateTime, nullable=True)
+    original_property_id = Column(UUID(as_uuid=True), nullable=True)
     
     parent_property = relationship("Property", back_populates="media_files")
     uploader = relationship("User")
@@ -719,6 +721,28 @@ class PropertyMedia(db.Model):
         """Ensure property_id is set during INSERT - database constraint handles NOT NULL"""
         if target.property_id is None:
             raise ValueError("PropertyMedia.property_id must be set when creating media")
+        if target.original_property_id is None:
+            target.original_property_id = target.property_id
+    
+    @staticmethod
+    def validate_property_id_on_update(mapper, connection, target):
+        """Prevent property_id from being nullified or changed during UPDATE"""
+        if target.property_id is None:
+            if target.original_property_id:
+                target.property_id = target.original_property_id
+            else:
+                result = connection.execute(
+                    db.text("SELECT property_id FROM property_media WHERE id = :id"),
+                    {'id': target.id}
+                )
+                row = result.fetchone()
+                if row and row[0]:
+                    target.property_id = row[0]
+                    target.original_property_id = row[0]
+        if target.original_property_id and target.property_id != target.original_property_id:
+            target.property_id = target.original_property_id
+        if not target.original_property_id and target.property_id:
+            target.original_property_id = target.property_id
     
     def get_is_image(self):
         return self.mime_type and self.mime_type.startswith('image/')
@@ -878,5 +902,7 @@ class ESignatureRequest(db.Model):
 
 
 from sqlalchemy import event
+from sqlalchemy.orm import attributes
 
 event.listen(PropertyMedia, 'before_insert', PropertyMedia.validate_property_id_on_insert)
+event.listen(PropertyMedia, 'before_update', PropertyMedia.validate_property_id_on_update)

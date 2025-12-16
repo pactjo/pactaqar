@@ -484,39 +484,63 @@ class PropertyAdminView(SecureModelView):
     
     def update_model(self, form, model):
         try:
-            existing_media_files = list(model.media_files) if model.media_files else []
-            existing_uploaded_documents = list(model.uploaded_documents) if model.uploaded_documents else []
+            model_id = model.id
+            
+            cached_media = {}
+            if model.media_files:
+                for media in model.media_files:
+                    cached_media[media.id] = {
+                        'property_id': model_id,
+                        'original_property_id': media.original_property_id if media.original_property_id else model_id
+                    }
+            
+            cached_docs = {}
+            if model.uploaded_documents:
+                for doc in model.uploaded_documents:
+                    cached_docs[doc.id] = {'property_id': model_id}
             
             form.populate_obj(model)
             
             if not model.slug:
                 model.slug = generate_slug(model.title)
             
-            for media in existing_media_files:
-                if media.property_id != model.id:
-                    media.property_id = model.id
-                    logger.warning(f"Restored property_id for media {media.id}")
+            for media_id, cached_values in cached_media.items():
+                media_obj = db.session.get(PropertyMedia, media_id)
+                if media_obj:
+                    media_obj.property_id = model_id
+                    if not media_obj.original_property_id:
+                        media_obj.original_property_id = cached_values['original_property_id']
             
-            for doc in existing_uploaded_documents:
-                if doc.property_id != model.id:
-                    doc.property_id = model.id
-                    logger.warning(f"Restored property_id for document {doc.id}")
+            for doc_id, cached_values in cached_docs.items():
+                doc_obj = db.session.get(PropertyDocument, doc_id)
+                if doc_obj:
+                    doc_obj.property_id = model_id
             
             publish_after_save = request.form.get('publish_after_save')
             if publish_after_save and model.status == PropertyStatus.DRAFT:
+                db.session.flush()
+                
                 validation_errors = validate_property_media_for_publish(model.id)
                 if validation_errors:
                     flash('Cannot publish: ' + '; '.join(validation_errors), 'error')
                 else:
+                    now = datetime.utcnow()
+                    for media_id in cached_media.keys():
+                        media_obj = db.session.get(PropertyMedia, media_id)
+                        if media_obj and media_obj.property_id == model_id:
+                            if not media_obj.locked_at:
+                                media_obj.locked_at = now
+                            if not media_obj.original_property_id:
+                                media_obj.original_property_id = model_id
                     model.status = PropertyStatus.PUBLISHED
                     if not model.published_at:
-                        model.published_at = datetime.utcnow()
+                        model.published_at = now
             
-            self.session.commit()
+            db.session.commit()
         except Exception as ex:
             if not self.handle_view_exception(ex):
                 flash(f'Failed to update record. {str(ex)}', 'error')
-            self.session.rollback()
+            db.session.rollback()
             return False
         else:
             self.after_model_change(form, model, False)
@@ -2016,11 +2040,12 @@ def api_create_property():
 @app.route('/api/properties/<property_id>/publish', methods=['POST'])
 @admin_required
 def api_publish_property(property_id):
-    property = db.session.get(Property, property_id)
-    if not property:
+    property_uuid_obj = uuid.UUID(property_id) if isinstance(property_id, str) else property_id
+    property_obj = db.session.get(Property, property_uuid_obj)
+    if not property_obj:
         return jsonify({'error': 'Property not found'}), 404
     
-    validation_errors = validate_property_media_for_publish(uuid.UUID(property_id))
+    validation_errors = validate_property_media_for_publish(property_uuid_obj)
     if validation_errors:
         return jsonify({
             'error': 'Property cannot be published due to validation errors',
@@ -2028,22 +2053,36 @@ def api_publish_property(property_id):
             'message': 'Please upload required images via admin backend before publishing'
         }), 400
     
-    property.status = PropertyStatus.PUBLISHED
-    property.published_at = datetime.utcnow()
+    now = datetime.utcnow()
     
-    if not property.spv:
+    property_media = PropertyMedia.query.filter_by(
+        property_id=property_uuid_obj,
+        is_active=True
+    ).all()
+    
+    for media in property_media:
+        if not media.locked_at:
+            media.locked_at = now
+        if not media.original_property_id:
+            media.original_property_id = property_uuid_obj
+    
+    property_obj.status = PropertyStatus.PUBLISHED
+    property_obj.published_at = now
+    
+    if not property_obj.spv:
         spv = SPV(
-            property=property,
-            name=f"SPV - {property.title}",
+            property=property_obj,
+            name=f"SPV - {property_obj.title}",
             status=SPVStatus.PENDING,
-            total_shares=property.total_tickets or int(property.funding_target / property.ticket_price),
-            share_price=property.ticket_price
+            total_shares=property_obj.total_tickets or int(property_obj.funding_target / property_obj.ticket_price),
+            share_price=property_obj.ticket_price
         )
         db.session.add(spv)
     
     db.session.commit()
+    logger.info(f"Property {property_id} published successfully, {len(property_media)} media files locked at {now}")
     
-    return jsonify({'success': True, 'status': property.status.value})
+    return jsonify({'success': True, 'status': property_obj.status.value})
 
 
 @app.route('/api/properties/<property_id>/start-funding', methods=['POST'])
@@ -4755,6 +4794,8 @@ def validate_property_media_for_publish(property_id):
         errors.append("Featured image must be uploaded via admin")
     elif featured_image.property_id != property_id:
         errors.append("Featured image is not associated with this property")
+    elif featured_image.original_property_id is not None and featured_image.original_property_id != property_id:
+        errors.append("Featured image was originally uploaded for a different property - media from other projects cannot be used")
     
     gallery_images = PropertyMedia.query.filter_by(
         property_id=property_id,
@@ -4769,6 +4810,19 @@ def validate_property_media_for_publish(property_id):
     for img in gallery_images:
         if img.property_id != property_id:
             errors.append(f"Gallery image {img.id} is not properly associated with this property")
+        elif img.original_property_id is not None and img.original_property_id != property_id:
+            errors.append(f"Gallery image was originally uploaded for a different property - media from other projects cannot be used")
+    
+    all_media = PropertyMedia.query.filter_by(
+        property_id=property_id,
+        is_active=True
+    ).all()
+    
+    for media in all_media:
+        if media.property_id is None:
+            errors.append(f"Media {media.id} has NULL property_id - integrity error detected")
+        if media.original_property_id is not None and media.original_property_id != property_id:
+            errors.append(f"Media {media.original_filename} was not uploaded for this property")
     
     return errors
 
@@ -4841,6 +4895,7 @@ def api_upload_property_media(property_id):
     
     media = PropertyMedia(
         property_id=property_uuid,
+        original_property_id=property_uuid,
         media_type=media_type,
         original_filename=original_filename,
         stored_filename=unique_filename,
@@ -5285,11 +5340,44 @@ def ensure_enum_values():
         logger.debug(f"Enum check completed (may already exist): {e}")
 
 
+def ensure_property_media_columns():
+    """Ensure new columns exist in property_media table for immutability protection"""
+    try:
+        with db.engine.connect() as conn:
+            result = conn.execute(db.text("""
+                SELECT column_name FROM information_schema.columns 
+                WHERE table_name = 'property_media' AND column_name = 'locked_at'
+            """))
+            if not result.fetchone():
+                conn.execute(db.text("ALTER TABLE property_media ADD COLUMN locked_at TIMESTAMP"))
+                logger.info("Added locked_at column to property_media table")
+            
+            result = conn.execute(db.text("""
+                SELECT column_name FROM information_schema.columns 
+                WHERE table_name = 'property_media' AND column_name = 'original_property_id'
+            """))
+            if not result.fetchone():
+                conn.execute(db.text("ALTER TABLE property_media ADD COLUMN original_property_id UUID"))
+                logger.info("Added original_property_id column to property_media table")
+            
+            conn.execute(db.text("""
+                UPDATE property_media 
+                SET original_property_id = property_id 
+                WHERE original_property_id IS NULL AND property_id IS NOT NULL
+            """))
+            
+            conn.commit()
+            logger.info("Property media columns verified/updated")
+    except Exception as e:
+        logger.debug(f"Property media column check completed: {e}")
+
+
 with app.app_context():
     logger.info("Initializing PACT Platform database...")
     db.create_all()
     logger.info("Database tables created")
     ensure_enum_values()
+    ensure_property_media_columns()
     init_chart_of_accounts()
     logger.info("Chart of accounts initialized")
     init_fee_config()

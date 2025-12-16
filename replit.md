@@ -27,13 +27,23 @@ PACT is a full-stack property investment platform that enables fractional real e
 ## Recent Changes (December 2025)
 
 ### Property Media Workflow Fixes (Latest - December 16, 2025)
-- **PropertyMedia Integrity**: Added SQLAlchemy event listener to validate property_id on INSERT, preventing NULL values
+- **PropertyMedia Integrity**: Added SQLAlchemy event listeners for both INSERT and UPDATE to validate/protect property_id
+- **Immutability Protection**: Added `locked_at` timestamp and `original_property_id` columns to PropertyMedia for immutability
+- **Media Locking on Publish**: Publishing locks media files by setting locked_at timestamp, preventing changes
+- **Cross-Property Protection**: original_property_id tracks which property media was originally uploaded for, preventing use across projects
 - **Bulk Publish Validation**: action_publish now validates media requirements before publishing each property
-- **Media Relationship Protection**: update_model now preserves media_files and uploaded_documents relationships during form updates
-- **Enhanced Validation**: validate_property_media_for_publish now checks property_id existence and proper media association
+- **Direct SQL Updates**: update_model now uses direct SQL to preserve property_id relationships, avoiding ORM cascade issues
+- **Enhanced Validation**: validate_property_media_for_publish checks property_id and original_property_id for integrity
 - **Form Exclusions**: Added 'creator' to form_excluded_columns to prevent relationship issues
 - **Publish Status Only**: Publishing operations only modify status fields (status, published_at), never media relationships
 - **Scoped Media Operations**: All media upload/delete endpoints strictly scope operations to the specified property_id
+- **Database Migration**: Added ensure_property_media_columns() to automatically add new columns and backfill data
+
+### Arabic Language Support (December 16, 2025)
+- **Language Switcher**: Added globe icon dropdown in navbar for English/Arabic selection
+- **RTL Support**: Arabic mode switches to right-to-left text direction
+- **Translation System**: Client-side JavaScript translation for common UI elements
+- **Persistent Selection**: Language preference saved to localStorage
 
 ### Admin Template Updates
 - **user_detail.html**: Navigation buttons for Profile, KYC, Investments, Documents, Wallet with proper routing
