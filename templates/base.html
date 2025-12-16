@@ -100,6 +100,28 @@
             z-index: 1050;
             min-width: 300px;
         }
+        
+        /* RTL Support */
+        [dir="rtl"] .navbar-nav {
+            padding-right: 0;
+        }
+        [dir="rtl"] .me-1, [dir="rtl"] .me-2, [dir="rtl"] .me-3, [dir="rtl"] .me-4 {
+            margin-right: 0 !important;
+            margin-left: 0.25rem !important;
+        }
+        [dir="rtl"] .me-2 { margin-left: 0.5rem !important; }
+        [dir="rtl"] .me-3 { margin-left: 1rem !important; }
+        [dir="rtl"] .me-auto { margin-left: auto !important; margin-right: 0 !important; }
+        [dir="rtl"] .ms-2 { margin-right: 0.5rem !important; margin-left: 0 !important; }
+        [dir="rtl"] .ms-auto { margin-right: auto !important; margin-left: 0 !important; }
+        [dir="rtl"] .text-end { text-align: left !important; }
+        [dir="rtl"] .text-start { text-align: right !important; }
+        [dir="rtl"] .border-end { border-right: none !important; border-left: 1px solid #dee2e6 !important; }
+        [dir="rtl"] .border-start { border-left: none !important; border-right: 1px solid #dee2e6 !important; }
+        [dir="rtl"] .float-end { float: left !important; }
+        [dir="rtl"] .float-start { float: right !important; }
+        [dir="rtl"] .dropdown-menu-end { left: 0; right: auto; }
+        [dir="rtl"] .alert-flash { left: 20px; right: auto; }
     </style>
     {% block extra_css %}{% endblock %}
 </head>
@@ -221,6 +243,7 @@
     </footer>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{{ url_for('static', filename='js/translations.js') }}"></script>
     <script>
         setTimeout(function() {
             document.querySelectorAll('.alert-flash').forEach(function(alert) {
@@ -228,114 +251,6 @@
                 bsAlert.close();
             });
         }, 5000);
-        
-        (function() {
-            var translations = {
-                'en': {
-                    'Properties': 'Properties',
-                    'Dashboard': 'Dashboard',
-                    'Portfolio': 'Portfolio',
-                    'Wallet': 'Wallet',
-                    'Documents': 'Documents',
-                    'Login': 'Login',
-                    'Get Started': 'Get Started',
-                    'Admin': 'Admin',
-                    'My Dashboard': 'My Dashboard',
-                    'KYC Status': 'KYC Status',
-                    'Logout': 'Logout',
-                    'Invest in Premium Real Estate': 'Invest in Premium Real Estate',
-                    'Browse Properties': 'Browse Properties',
-                    'Start Investing': 'Start Investing',
-                    'Featured Properties': 'Featured Properties',
-                    'How It Works': 'How It Works',
-                    'Why Invest with PACT?': 'Why Invest with PACT?',
-                    'Platform': 'Platform',
-                    'Legal': 'Legal',
-                    'Contact': 'Contact',
-                    'Terms of Use': 'Terms of Use',
-                    'Privacy Policy': 'Privacy Policy',
-                    'Risk Disclosure': 'Risk Disclosure',
-                    'About Us': 'About Us',
-                    'View Details': 'View Details',
-                    'View All Properties': 'View All Properties'
-                },
-                'ar': {
-                    'Properties': 'العقارات',
-                    'Dashboard': 'لوحة التحكم',
-                    'Portfolio': 'المحفظة',
-                    'Wallet': 'المحفظة المالية',
-                    'Documents': 'المستندات',
-                    'Login': 'تسجيل الدخول',
-                    'Get Started': 'ابدأ الآن',
-                    'Admin': 'المسؤول',
-                    'My Dashboard': 'لوحتي',
-                    'KYC Status': 'حالة التحقق',
-                    'Logout': 'تسجيل الخروج',
-                    'Invest in Premium Real Estate': 'استثمر في العقارات الفاخرة',
-                    'Browse Properties': 'تصفح العقارات',
-                    'Start Investing': 'ابدأ الاستثمار',
-                    'Featured Properties': 'العقارات المميزة',
-                    'How It Works': 'كيف يعمل',
-                    'Why Invest with PACT?': 'لماذا تستثمر مع PACT؟',
-                    'Platform': 'المنصة',
-                    'Legal': 'قانوني',
-                    'Contact': 'اتصل بنا',
-                    'Terms of Use': 'شروط الاستخدام',
-                    'Privacy Policy': 'سياسة الخصوصية',
-                    'Risk Disclosure': 'الإفصاح عن المخاطر',
-                    'About Us': 'من نحن',
-                    'View Details': 'عرض التفاصيل',
-                    'View All Properties': 'عرض جميع العقارات'
-                }
-            };
-            
-            function setLanguage(lang, dir) {
-                localStorage.setItem('pact_lang', lang);
-                localStorage.setItem('pact_dir', dir);
-                document.documentElement.lang = lang;
-                document.documentElement.dir = dir;
-                document.body.style.direction = dir;
-                document.body.style.textAlign = dir === 'rtl' ? 'right' : 'left';
-                document.getElementById('current-lang').textContent = lang.toUpperCase();
-                
-                document.querySelectorAll('[data-translate]').forEach(function(el) {
-                    var key = el.getAttribute('data-translate');
-                    if (translations[lang] && translations[lang][key]) {
-                        el.textContent = translations[lang][key];
-                    }
-                });
-                
-                document.querySelectorAll('.navbar-nav .nav-link, .dropdown-item, .btn').forEach(function(el) {
-                    var text = el.textContent.trim();
-                    Object.keys(translations['en']).forEach(function(enKey) {
-                        if (text === translations['en'][enKey] || text === translations['ar'][enKey]) {
-                            if (translations[lang][enKey]) {
-                                if (el.querySelector('i')) {
-                                    el.innerHTML = el.querySelector('i').outerHTML + translations[lang][enKey];
-                                } else {
-                                    el.textContent = translations[lang][enKey];
-                                }
-                            }
-                        }
-                    });
-                });
-            }
-            
-            document.addEventListener('DOMContentLoaded', function() {
-                var savedLang = localStorage.getItem('pact_lang') || 'en';
-                var savedDir = localStorage.getItem('pact_dir') || 'ltr';
-                setLanguage(savedLang, savedDir);
-                
-                document.querySelectorAll('.lang-option').forEach(function(option) {
-                    option.addEventListener('click', function(e) {
-                        e.preventDefault();
-                        var lang = this.getAttribute('data-lang');
-                        var dir = this.getAttribute('data-dir');
-                        setLanguage(lang, dir);
-                    });
-                });
-            });
-        })();
     </script>
     {% block extra_js %}{% endblock %}
 </body>
