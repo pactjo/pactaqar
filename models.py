@@ -189,6 +189,8 @@ class Property(db.Model):
     investments = relationship("Investment", back_populates="property")
     documents = relationship("Document", back_populates="property")
     contract_templates = relationship("ContractTemplate", back_populates="property")
+    media_files = relationship("PropertyMedia", back_populates="parent_property", passive_deletes=True)
+    uploaded_documents = relationship("PropertyDocument", back_populates="parent_property", passive_deletes=True)
 
 
 class SPV(db.Model):
@@ -709,7 +711,7 @@ class PropertyMedia(db.Model):
     uploaded_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
     created_at = Column(DateTime, default=func.current_timestamp())
     
-    parent_property = relationship("Property", backref=backref("media_files", passive_deletes=True))
+    parent_property = relationship("Property", back_populates="media_files")
     uploader = relationship("User")
     
     @staticmethod
@@ -746,7 +748,7 @@ class PropertyDocument(db.Model):
     uploaded_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
     created_at = Column(DateTime, default=func.current_timestamp())
     
-    parent_property = relationship("Property", backref=backref("uploaded_documents", passive_deletes=True))
+    parent_property = relationship("Property", back_populates="uploaded_documents")
     uploader = relationship("User")
     
     def __repr__(self):
