@@ -26,7 +26,16 @@ PACT is a full-stack property investment platform that enables fractional real e
 
 ## Recent Changes (December 2025)
 
-### Admin Template Updates (Latest)
+### Property Media Workflow Fixes (Latest - December 16, 2025)
+- **PropertyMedia Integrity**: Added SQLAlchemy event listener to validate property_id on INSERT, preventing NULL values
+- **Bulk Publish Validation**: action_publish now validates media requirements before publishing each property
+- **Media Relationship Protection**: update_model now preserves media_files and uploaded_documents relationships during form updates
+- **Enhanced Validation**: validate_property_media_for_publish now checks property_id existence and proper media association
+- **Form Exclusions**: Added 'creator' to form_excluded_columns to prevent relationship issues
+- **Publish Status Only**: Publishing operations only modify status fields (status, published_at), never media relationships
+- **Scoped Media Operations**: All media upload/delete endpoints strictly scope operations to the specified property_id
+
+### Admin Template Updates
 - **user_detail.html**: Navigation buttons for Profile, KYC, Investments, Documents, Wallet with proper routing
 - **property_detail.html**: View Investors button, Funding, Documents, Settings navigation tabs
 - **investment_detail.html**: Functional Confirm/Cancel forms that update status and create ledger entries
