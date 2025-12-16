@@ -712,6 +712,12 @@ class PropertyMedia(db.Model):
     parent_property = relationship("Property", backref="media_files")
     uploader = relationship("User")
     
+    @staticmethod
+    def validate_property_id_on_insert(mapper, connection, target):
+        """Ensure property_id is set during INSERT - database constraint handles NOT NULL"""
+        if target.property_id is None:
+            raise ValueError("PropertyMedia.property_id must be set when creating media")
+    
     def get_is_image(self):
         return self.mime_type and self.mime_type.startswith('image/')
     
@@ -867,3 +873,8 @@ class ESignatureRequest(db.Model):
     
     def __repr__(self):
         return f"<ESignatureRequest {self.id} - {self.status.value}>"
+
+
+from sqlalchemy import event
+
+event.listen(PropertyMedia, 'before_insert', PropertyMedia.validate_property_id_on_insert)

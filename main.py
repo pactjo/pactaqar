@@ -410,7 +410,7 @@ class PropertyAdminView(SecureModelView):
     column_list = ['title', 'property_type', 'funding_target', 'current_funding', 'ticket_price', 'status', 'funding_progress', 'quick_actions', 'created_at']
     column_searchable_list = ['title', 'city', 'country']
     column_filters = ['status', 'property_type', 'created_at']
-    form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates', 'media_files', 'uploaded_documents']
+    form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates', 'media_files', 'uploaded_documents', 'creator']
     column_labels = {'quick_actions': 'Actions'}
     
     def _format_quick_actions(view, context, model, name):
@@ -500,10 +500,23 @@ class PropertyAdminView(SecureModelView):
     
     def update_model(self, form, model):
         try:
+            existing_media_files = list(model.media_files) if model.media_files else []
+            existing_uploaded_documents = list(model.uploaded_documents) if model.uploaded_documents else []
+            
             form.populate_obj(model)
             
             if not model.slug:
                 model.slug = generate_slug(model.title)
+            
+            for media in existing_media_files:
+                if media.property_id != model.id:
+                    media.property_id = model.id
+                    logger.warning(f"Restored property_id for media {media.id}")
+            
+            for doc in existing_uploaded_documents:
+                if doc.property_id != model.id:
+                    doc.property_id = model.id
+                    logger.warning(f"Restored property_id for document {doc.id}")
             
             publish_after_save = request.form.get('publish_after_save')
             if publish_after_save and model.status == PropertyStatus.DRAFT:
@@ -581,13 +594,23 @@ class PropertyAdminView(SecureModelView):
     def action_publish(self, ids):
         try:
             count = 0
+            skipped = []
             for prop in Property.query.filter(Property.id.in_(ids), Property.status == PropertyStatus.DRAFT).all():
+                validation_errors = validate_property_media_for_publish(prop.id)
+                if validation_errors:
+                    skipped.append(f"{prop.title}: {'; '.join(validation_errors)}")
+                    continue
                 prop.status = PropertyStatus.PUBLISHED
                 if not prop.slug:
                     prop.slug = generate_slug(prop.title)
+                if not prop.published_at:
+                    prop.published_at = datetime.utcnow()
                 count += 1
             db.session.commit()
-            flash(f'{count} properties published.', 'success')
+            if count > 0:
+                flash(f'{count} properties published.', 'success')
+            if skipped:
+                flash(f'Skipped {len(skipped)} properties due to missing media: {"; ".join(skipped)}', 'warning')
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
@@ -4719,6 +4742,15 @@ def validate_property_media_for_publish(property_id):
     """Validate that property has all required media uploaded via admin"""
     errors = []
     
+    if not property_id:
+        errors.append("Property ID is required for publishing")
+        return errors
+    
+    property_obj = db.session.get(Property, property_id)
+    if not property_obj:
+        errors.append("Property not found")
+        return errors
+    
     featured_image = PropertyMedia.query.filter_by(
         property_id=property_id,
         media_type=PropertyMediaType.FEATURED_IMAGE,
@@ -4728,6 +4760,8 @@ def validate_property_media_for_publish(property_id):
     
     if not featured_image:
         errors.append("Featured image must be uploaded via admin")
+    elif featured_image.property_id != property_id:
+        errors.append("Featured image is not associated with this property")
     
     gallery_images = PropertyMedia.query.filter_by(
         property_id=property_id,
@@ -4738,6 +4772,10 @@ def validate_property_media_for_publish(property_id):
     
     if len(gallery_images) < 1:
         errors.append("At least one gallery image must be uploaded via admin")
+    
+    for img in gallery_images:
+        if img.property_id != property_id:
+            errors.append(f"Gallery image {img.id} is not properly associated with this property")
     
     return errors
 
