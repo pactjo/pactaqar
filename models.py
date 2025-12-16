@@ -3,7 +3,7 @@ from datetime import datetime, date
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import Column, String, Integer, Numeric, Boolean, Date, Text, ForeignKey, DateTime, Enum, func, CheckConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB
-from sqlalchemy.orm import DeclarativeBase, relationship
+from sqlalchemy.orm import DeclarativeBase, relationship, backref
 import enum
 
 
@@ -709,7 +709,7 @@ class PropertyMedia(db.Model):
     uploaded_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
     created_at = Column(DateTime, default=func.current_timestamp())
     
-    parent_property = relationship("Property", backref="media_files")
+    parent_property = relationship("Property", backref=backref("media_files", passive_deletes=True))
     uploader = relationship("User")
     
     @staticmethod
@@ -746,7 +746,7 @@ class PropertyDocument(db.Model):
     uploaded_by = Column(UUID(as_uuid=True), ForeignKey('users.id'), nullable=True)
     created_at = Column(DateTime, default=func.current_timestamp())
     
-    parent_property = relationship("Property", backref="uploaded_documents")
+    parent_property = relationship("Property", backref=backref("uploaded_documents", passive_deletes=True))
     uploader = relationship("User")
     
     def __repr__(self):
