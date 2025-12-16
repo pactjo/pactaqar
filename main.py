@@ -18,6 +18,7 @@ logging.basicConfig(
 logger = logging.getLogger('pact_platform')
 
 from flask import Flask, request, jsonify, render_template, redirect, url_for, flash, session, abort
+from flask_babel import Babel
 from flask_admin import Admin, AdminIndexView, expose
 from flask_admin.contrib.sqla import ModelView
 from flask_admin.actions import action
@@ -50,8 +51,10 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
     "pool_timeout": 30,
 }
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+app.config["BABEL_DEFAULT_LOCALE"] = "en"
 
 db.init_app(app)
+babel = Babel(app)
 
 
 def generate_reference_number():
