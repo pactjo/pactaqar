@@ -168,55 +168,43 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
     
-    var featuredImageField = document.getElementById('featured_image_url');
-    var galleryImagesField = document.getElementById('gallery_images');
-    
-    if (propertyId && propertyId !== 'None' && propertyId !== '' && (featuredImageField || galleryImagesField)) {
-        insertFileUploadSections(propertyId, featuredImageField, galleryImagesField);
-    } else if (featuredImageField || galleryImagesField) {
-        showSaveFirstMessage(featuredImageField, galleryImagesField);
+    if (propertyId && propertyId !== 'None' && propertyId !== '') {
+        insertFileUploadSections(propertyId);
+    } else {
+        showSaveFirstMessage();
     }
 });
 
-function showSaveFirstMessage(featuredField, galleryField) {
+function showSaveFirstMessage() {
+    var form = document.querySelector('form');
+    var firstFormGroup = form ? form.querySelector('.form-group') : null;
+    
     var notice = document.createElement('div');
     notice.className = 'validation-warning';
     notice.innerHTML = '<i class="bi bi-info-circle"></i><strong>Save as Draft First:</strong> Please save the property as a draft before uploading images. After saving, you can upload featured image, gallery images, and documents.';
     
-    if (featuredField) {
-        var featuredParent = featuredField.closest('.form-group') || featuredField.parentElement;
-        featuredParent.parentNode.insertBefore(notice, featuredParent);
-        featuredParent.style.display = 'none';
-    }
-    if (galleryField) {
-        var galleryParent = galleryField.closest('.form-group') || galleryField.parentElement;
-        galleryParent.style.display = 'none';
+    if (firstFormGroup) {
+        firstFormGroup.parentNode.insertBefore(notice, firstFormGroup);
     }
 }
 
-function insertFileUploadSections(propertyId, featuredField, galleryField) {
-    if (featuredField) {
+function insertFileUploadSections(propertyId) {
+    var form = document.querySelector('form');
+    var firstFormGroup = form ? form.querySelector('.form-group') : null;
+    
+    if (firstFormGroup) {
         var featuredSection = createUploadSection('Featured Image', 'featured_image', propertyId, false);
-        var featuredParent = featuredField.closest('.form-group') || featuredField.parentElement;
-        featuredParent.parentNode.insertBefore(featuredSection, featuredParent);
-        featuredParent.style.display = 'none';
+        firstFormGroup.parentNode.insertBefore(featuredSection, firstFormGroup);
         loadExistingMedia(propertyId, 'featured_image', featuredSection.querySelector('.uploaded-files-grid'));
-    }
-    
-    if (galleryField) {
+        
         var gallerySection = createUploadSection('Gallery Images', 'gallery_image', propertyId, true);
-        var galleryParent = galleryField.closest('.form-group') || galleryField.parentElement;
-        galleryParent.parentNode.insertBefore(gallerySection, galleryParent);
-        galleryParent.style.display = 'none';
+        firstFormGroup.parentNode.insertBefore(gallerySection, firstFormGroup);
         loadExistingMedia(propertyId, 'gallery_image', gallerySection.querySelector('.uploaded-files-grid'));
+        
+        var documentsSection = createUploadSection('Documents', 'document', propertyId, true);
+        firstFormGroup.parentNode.insertBefore(documentsSection, firstFormGroup);
+        loadExistingMedia(propertyId, 'document', documentsSection.querySelector('.uploaded-files-grid'));
     }
-    
-    var documentsSection = createUploadSection('Documents', 'document', propertyId, true);
-    var lastFormGroup = document.querySelector('form .form-group:last-of-type');
-    if (lastFormGroup) {
-        lastFormGroup.parentNode.insertBefore(documentsSection, lastFormGroup);
-    }
-    loadExistingMedia(propertyId, 'document', documentsSection.querySelector('.uploaded-files-grid'));
 }
 
 function createUploadSection(title, mediaType, propertyId, multiple) {

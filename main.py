@@ -410,7 +410,7 @@ class PropertyAdminView(SecureModelView):
     column_list = ['title', 'property_type', 'funding_target', 'current_funding', 'ticket_price', 'status', 'funding_progress', 'quick_actions', 'created_at']
     column_searchable_list = ['title', 'city', 'country']
     column_filters = ['status', 'property_type', 'created_at']
-    form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates', 'media_files', 'uploaded_documents', 'creator']
+    form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates', 'media_files', 'uploaded_documents', 'creator', 'featured_image_url', 'gallery_images', 'documents_list']
     column_labels = {'quick_actions': 'Actions'}
     
     def _format_quick_actions(view, context, model, name):
@@ -429,29 +429,13 @@ class PropertyAdminView(SecureModelView):
         '''
         return Markup(html)
     
-    inline_models = [(PropertyDocument, {
-        'form_columns': ['id', 'name', 'file_url', 'file_type', 'document_category', 'is_public'],
-        'form_label': 'Property Documents',
-        'form_args': {
-            'name': {'label': 'Document Name'},
-            'file_url': {'label': 'File URL'},
-            'file_type': {'label': 'File Type'},
-            'document_category': {'label': 'Category'},
-            'is_public': {'label': 'Public'}
-        }
-    })]
-    
     form_overrides = {
-        'gallery_images': JSONTextAreaField,
-        'documents_list': JSONTextAreaField,
         'content_blocks': JSONTextAreaField,
         'extra_fields': JSONTextAreaField,
         'documents_requested': JSONTextAreaField,
     }
     
     form_args = {
-        'gallery_images': {'label': 'Gallery Images (one URL per line or JSON array)', 'description': 'Enter image URLs, one per line'},
-        'documents_list': {'label': 'Documents List (one URL per line or JSON)', 'description': 'Enter document URLs, one per line'},
         'content_blocks': {'label': 'Content Blocks (plain text or JSON)', 'description': 'Enter content or JSON blocks'},
         'extra_fields': {'label': 'Extra Fields (key: value format or JSON)', 'description': 'Enter additional fields'},
         'documents_requested': {'label': 'Documents Requested (one per line or JSON)', 'description': 'List required documents'},
