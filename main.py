@@ -41,8 +41,18 @@ from werkzeug.utils import secure_filename
 
 
 app = Flask(__name__)
+
+# 🔑 SECRET
 app.secret_key = os.environ.get("SESSION_SECRET") or secrets.token_hex(32)
-app.config["SQLALCHEMY_DATABASE_URI"] = os.environ.get("DATABASE_URL")
+
+# 🟢 DATABASE (محلي مضمون)
+DATABASE_URL = os.environ.get("DATABASE_URL")
+if not DATABASE_URL:
+    DATABASE_URL = "postgresql://postgres:admin123@localhost:5432/flow_state"
+
+app.config["SQLALCHEMY_DATABASE_URI"] = DATABASE_URL
+
+# باقي الإعدادات
 app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
     "pool_size": 5,
     "max_overflow": 2,
@@ -53,8 +63,10 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 app.config["BABEL_DEFAULT_LOCALE"] = "en"
 
+# ⛔️ مهم: بعد كل الإعدادات فقط
 db.init_app(app)
 babel = Babel(app)
+
 
 
 def generate_reference_number():
@@ -222,7 +234,7 @@ class SecureAdminIndexView(AdminIndexView):
         if not user or user.role not in staff_roles:
             flash('Staff access required.', 'danger')
             return redirect(url_for('index'))
-        
+
         stats = {
             'total_users': db.session.query(func.count(User.id)).scalar(),
             'total_properties': db.session.query(func.count(Property.id)).scalar(),
@@ -240,7 +252,7 @@ class SecureModelView(ModelView):
         'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap',
         '/static/css/admin-custom.css'
     ]
-    
+
     def is_accessible(self):
         if 'user_id' not in session:
             return False
@@ -261,10 +273,10 @@ class UserAdminView(SecureModelView):
     can_view_details = True
     details_template = 'admin/user_detail.html'
     column_labels = {'quick_actions': 'Quick Actions'}
-    
+
     def _format_email_link(view, context, model, name):
         return Markup(f'<a href="{url_for("user.details_view", id=model.id)}">{model.email}</a>')
-    
+
     def _format_quick_actions(view, context, model, name):
         kyc_status = 'Not Started'
         kyc_badge_class = 'secondary'
@@ -276,10 +288,10 @@ class UserAdminView(SecureModelView):
                 kyc_badge_class = 'warning'
             else:
                 kyc_badge_class = 'danger'
-        
+
         investments_count = len(model.investments) if model.investments else 0
         documents_count = len(model.documents) if model.documents else 0
-        
+
         html = f'''
         <div class="btn-group btn-group-sm" role="group">
             <a href="{url_for('admin_user_profile', user_id=model.id)}" class="btn btn-outline-primary" title="Profile" data-bs-toggle="tooltip">
@@ -300,9 +312,9 @@ class UserAdminView(SecureModelView):
         </div>
         '''
         return Markup(html)
-    
+
     column_formatters = {'email': _format_email_link, 'quick_actions': _format_quick_actions}
-    
+
     @action('activate', 'Activate Users', 'Are you sure you want to activate selected users?')
     def action_activate(self, ids):
         try:
@@ -312,7 +324,7 @@ class UserAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('deactivate', 'Deactivate Users', 'Are you sure you want to deactivate selected users?')
     def action_deactivate(self, ids):
         try:
@@ -322,7 +334,7 @@ class UserAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     def delete_model(self, model):
         """Override delete to log deleted users to DeletedItems and AuditLog"""
         try:
@@ -330,7 +342,7 @@ class UserAdminView(SecureModelView):
             if investment_count > 0:
                 flash(f'Cannot delete user "{model.email}" - they have {investment_count} investment(s). Cancel or refund investments first.', 'danger')
                 return False
-            
+
             current_user = get_current_user()
             user_data = {
                 'id': str(model.id),
@@ -342,7 +354,7 @@ class UserAdminView(SecureModelView):
                 'created_at': model.created_at.isoformat() if model.created_at else None,
                 'deleted_at': datetime.utcnow().isoformat()
             }
-            
+
             deleted_item = DeletedItems(
                 item_type='user',
                 item_id=str(model.id),
@@ -351,7 +363,7 @@ class UserAdminView(SecureModelView):
                 reason={'by': current_user.email if current_user else 'system', 'action': 'admin_delete'}
             )
             self.session.add(deleted_item)
-            
+
             audit_log = AuditLog(
                 user_id=current_user.id if current_user else None,
                 action='DELETE_USER',
@@ -363,10 +375,10 @@ class UserAdminView(SecureModelView):
                 user_agent=request.headers.get('User-Agent', '') if request else None
             )
             self.session.add(audit_log)
-            
+
             self.session.delete(model)
             self.session.commit()
-            
+
             logger.info(f"Admin deleted user {model.id} ({model.email}), logged to DeletedItems and AuditLog")
             flash(f'User {model.email} deleted and logged successfully.', 'success')
             return True
@@ -400,7 +412,7 @@ class JSONTextAreaField(TextAreaField):
                             self.data = lines
                         else:
                             self.data = value
-    
+
     def _value(self):
         if self.data:
             if isinstance(self.data, (dict, list)):
@@ -415,7 +427,7 @@ class PropertyAdminView(SecureModelView):
     column_filters = ['status', 'property_type', 'created_at']
     form_excluded_columns = ['slug', 'investments', 'spv', 'documents', 'contract_templates', 'media_files', 'uploaded_documents', 'creator', 'featured_image_url', 'gallery_images', 'documents_list']
     column_labels = {'quick_actions': 'Actions'}
-    
+
     def _format_quick_actions(view, context, model, name):
         html = f'''
         <div class="btn-group btn-group-sm" role="group">
@@ -431,49 +443,49 @@ class PropertyAdminView(SecureModelView):
         </div>
         '''
         return Markup(html)
-    
+
     form_overrides = {
         'content_blocks': JSONTextAreaField,
         'extra_fields': JSONTextAreaField,
         'documents_requested': JSONTextAreaField,
     }
-    
+
     form_args = {
         'content_blocks': {'label': 'Content Blocks (plain text or JSON)', 'description': 'Enter content or JSON blocks'},
         'extra_fields': {'label': 'Extra Fields (key: value format or JSON)', 'description': 'Enter additional fields'},
         'documents_requested': {'label': 'Documents Requested (one per line or JSON)', 'description': 'List required documents'},
     }
-    
+
     def _format_funding_progress(view, context, model, name):
         if model.funding_target and model.funding_target > 0:
             progress = (float(model.current_funding or 0) / float(model.funding_target)) * 100
             color = 'success' if progress >= 100 else 'primary' if progress >= 50 else 'warning'
             return Markup(f'<div class="progress" style="width:100px;height:20px;"><div class="progress-bar bg-{color}" style="width:{min(progress, 100):.1f}%">{progress:.1f}%</div></div>')
         return "N/A"
-    
+
     column_formatters = {
         'funding_progress': _format_funding_progress,
         'quick_actions': _format_quick_actions
     }
-    
+
     edit_template = 'admin/property_edit.html'
     create_template = 'admin/property_create.html'
-    
+
     def on_model_change(self, form, model, is_created):
         pass
-    
+
     def create_model(self, form):
         try:
             model = self.model()
             form.populate_obj(model)
-            
+
             if not model.slug:
                 model.slug = generate_slug(model.title)
-            
+
             publish_after_save = request.form.get('publish_after_save')
             if publish_after_save:
                 flash('New properties must first be saved as draft. Upload images then publish.', 'warning')
-            
+
             self.session.add(model)
             self.session.commit()
         except Exception as ex:
@@ -484,11 +496,11 @@ class PropertyAdminView(SecureModelView):
         else:
             self.after_model_change(form, model, True)
         return model
-    
+
     def update_model(self, form, model):
         try:
             model_id = model.id
-            
+
             cached_media = {}
             if model.media_files:
                 for media in model.media_files:
@@ -496,33 +508,33 @@ class PropertyAdminView(SecureModelView):
                         'property_id': model_id,
                         'original_property_id': media.original_property_id if media.original_property_id else model_id
                     }
-            
+
             cached_docs = {}
             if model.uploaded_documents:
                 for doc in model.uploaded_documents:
                     cached_docs[doc.id] = {'property_id': model_id}
-            
+
             form.populate_obj(model)
-            
+
             if not model.slug:
                 model.slug = generate_slug(model.title)
-            
+
             for media_id, cached_values in cached_media.items():
                 media_obj = db.session.get(PropertyMedia, media_id)
                 if media_obj:
                     media_obj.property_id = model_id
                     if not media_obj.original_property_id:
                         media_obj.original_property_id = cached_values['original_property_id']
-            
+
             for doc_id, cached_values in cached_docs.items():
                 doc_obj = db.session.get(PropertyDocument, doc_id)
                 if doc_obj:
                     doc_obj.property_id = model_id
-            
+
             publish_after_save = request.form.get('publish_after_save')
             if publish_after_save and model.status == PropertyStatus.DRAFT:
                 db.session.flush()
-                
+
                 validation_errors = validate_property_media_for_publish(model.id)
                 if validation_errors:
                     flash('Cannot publish: ' + '; '.join(validation_errors), 'error')
@@ -538,7 +550,7 @@ class PropertyAdminView(SecureModelView):
                     model.status = PropertyStatus.PUBLISHED
                     if not model.published_at:
                         model.published_at = now
-            
+
             db.session.commit()
         except Exception as ex:
             if not self.handle_view_exception(ex):
@@ -548,7 +560,7 @@ class PropertyAdminView(SecureModelView):
         else:
             self.after_model_change(form, model, False)
         return True
-    
+
     def delete_model(self, model):
         """Override delete to prevent deletion of properties with investments"""
         try:
@@ -556,7 +568,7 @@ class PropertyAdminView(SecureModelView):
             if investment_count > 0:
                 flash(f'Cannot delete property "{model.title}" - it has {investment_count} investment(s). Cancel or refund investments first.', 'danger')
                 return False
-            
+
             current_user = get_current_user()
             old_values = {
                 'id': str(model.id),
@@ -567,7 +579,7 @@ class PropertyAdminView(SecureModelView):
                 'created_at': model.created_at.isoformat() if model.created_at else None,
                 'deleted_at': datetime.utcnow().isoformat()
             }
-            
+
             deleted_item = DeletedItems(
                 item_type='property',
                 item_id=str(model.id),
@@ -576,7 +588,7 @@ class PropertyAdminView(SecureModelView):
                 reason={'by': current_user.email if current_user else 'system', 'action': 'admin_delete'}
             )
             self.session.add(deleted_item)
-            
+
             audit_log = AuditLog(
                 user_id=current_user.id if current_user else None,
                 action='DELETE_PROPERTY',
@@ -590,7 +602,7 @@ class PropertyAdminView(SecureModelView):
             self.session.add(audit_log)
             self.session.delete(model)
             self.session.commit()
-            
+
             logger.info(f"Admin deleted property {model.id}, logged to DeletedItems and AuditLog")
             flash(f'Property "{model.title}" deleted and logged successfully.', 'success')
             return True
@@ -600,7 +612,7 @@ class PropertyAdminView(SecureModelView):
             self.session.rollback()
             logger.error(f"Error deleting property {model.id}: {str(ex)}")
             return False
-    
+
     @action('publish', 'Publish Properties', 'Are you sure you want to publish selected properties?')
     def action_publish(self, ids):
         try:
@@ -625,7 +637,7 @@ class PropertyAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('start_funding', 'Start Funding', 'Are you sure you want to start funding for selected properties?')
     def action_start_funding(self, ids):
         try:
@@ -650,7 +662,7 @@ class PropertyAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('close_funding', 'Close Funding', 'Are you sure you want to close funding for selected properties?')
     def action_close_funding(self, ids):
         try:
@@ -680,24 +692,24 @@ class InvestmentAdminView(SecureModelView):
         'payment_status': 'Payment',
         'quick_actions': 'Actions'
     }
-    
+
     def _format_reference_link(view, context, model, name):
         return Markup(f'<a href="{url_for("investment.details_view", id=model.id)}" class="fw-bold text-primary">{model.reference_number}</a>')
-    
+
     def _format_investor_link(view, context, model, name):
         if model.investor:
             return Markup(f'<a href="{url_for("user.details_view", id=model.investor.id)}">{model.investor.full_name}</a>')
         return "N/A"
-    
+
     def _format_property_link(view, context, model, name):
         if model.property:
             return Markup(f'<a href="{url_for("property.edit_view", id=model.property.id)}">{model.property.title[:30]}...</a>' if len(model.property.title) > 30 else f'<a href="{url_for("property.edit_view", id=model.property.id)}">{model.property.title}</a>')
         return "N/A"
-    
+
     def _format_amount(view, context, model, name):
         amount = model.amount or 0
         return Markup(f'<span class="fw-bold">${amount:,.2f}</span>')
-    
+
     def _format_status_badge(view, context, model, name):
         status_colors = {
             'PENDING': 'warning',
@@ -711,7 +723,7 @@ class InvestmentAdminView(SecureModelView):
         }
         color = status_colors.get(model.status.name, 'secondary')
         return Markup(f'<span class="badge bg-{color}">{model.status.value.replace("_", " ").title()}</span>')
-    
+
     def _format_payment_status(view, context, model, name):
         payment = Payment.query.filter_by(investment_id=model.id).first()
         if payment:
@@ -725,7 +737,7 @@ class InvestmentAdminView(SecureModelView):
             color = status_colors.get(payment.status.name, 'secondary')
             return Markup(f'<span class="badge bg-{color}">{payment.status.value.title()}</span>')
         return Markup('<span class="badge bg-light text-muted">No Payment</span>')
-    
+
     def _format_quick_actions(view, context, model, name):
         html = f'''
         <div class="btn-group btn-group-sm" role="group">
@@ -741,7 +753,7 @@ class InvestmentAdminView(SecureModelView):
         </div>
         '''
         return Markup(html)
-    
+
     column_formatters = {
         'reference_number': _format_reference_link,
         'investor': _format_investor_link,
@@ -751,7 +763,7 @@ class InvestmentAdminView(SecureModelView):
         'payment_status': _format_payment_status,
         'quick_actions': _format_quick_actions
     }
-    
+
     @action('confirm_payment', 'Confirm Payment', 'Confirm payment for selected investments?')
     def action_confirm_payment(self, ids):
         try:
@@ -761,12 +773,12 @@ class InvestmentAdminView(SecureModelView):
                 prop = inv.property
                 prop.current_funding = (prop.current_funding or 0) + inv.amount
                 prop.tickets_sold = (prop.tickets_sold or 0) + inv.tickets_purchased
-                
+
                 payment = Payment.query.filter_by(investment_id=inv.id).first()
                 if payment:
                     payment.status = PaymentStatus.COMPLETED
                     payment.processed_at = datetime.utcnow()
-                
+
                 if inv.investor.wallet:
                     transaction = WalletTransaction(
                         wallet=inv.investor.wallet,
@@ -776,7 +788,7 @@ class InvestmentAdminView(SecureModelView):
                         reference_id=str(inv.id)
                     )
                     db.session.add(transaction)
-                
+
                 if prop.spv and prop.spv.status == SPVStatus.ACTIVE:
                     existing_sh = Shareholder.query.filter_by(spv_id=prop.spv.id, investment_id=inv.id).first()
                     if not existing_sh:
@@ -800,7 +812,7 @@ class InvestmentAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('cancel', 'Cancel Investments', 'Cancel selected investments?')
     def action_cancel(self, ids):
         try:
@@ -819,24 +831,24 @@ class PaymentAdminView(SecureModelView):
         'processed_at': 'Processed',
         'quick_actions': 'Actions'
     }
-    
+
     def _format_investment_link(view, context, model, name):
         if model.investment:
             return Markup(f'<a href="{url_for("investment.details_view", id=model.investment.id)}">{model.investment.reference_number}</a>')
         return "N/A"
-    
+
     def _format_investor(view, context, model, name):
         if model.investment and model.investment.investor:
             investor = model.investment.investor
             return Markup(f'<a href="{url_for("user.details_view", id=investor.id)}">{investor.full_name}</a>')
         return "N/A"
-    
+
     def _format_amount(view, context, model, name):
         amount = model.amount or 0
         currency = model.currency or 'USD'
         symbol = {'USD': '$', 'EUR': '€', 'GBP': '£'}.get(currency, currency + ' ')
         return Markup(f'<span class="fw-bold">{symbol}{amount:,.2f}</span>')
-    
+
     def _format_status_badge(view, context, model, name):
         status_colors = {
             'PENDING': 'warning',
@@ -848,13 +860,13 @@ class PaymentAdminView(SecureModelView):
         color = status_colors.get(model.status.name, 'secondary')
         icon = {'COMPLETED': 'check-circle', 'FAILED': 'x-circle', 'PENDING': 'clock', 'PROCESSING': 'arrow-repeat', 'REFUNDED': 'arrow-counterclockwise'}.get(model.status.name, 'question-circle')
         return Markup(f'<span class="badge bg-{color}"><i class="bi bi-{icon} me-1"></i>{model.status.value.title()}</span>')
-    
+
     def _format_payment_method(view, context, model, name):
         method = model.payment_method or 'Unknown'
         icons = {'card': 'credit-card', 'bank_transfer': 'bank', 'wire': 'bank2', 'crypto': 'currency-bitcoin', 'stripe': 'stripe'}
         icon = icons.get(method.lower(), 'cash')
         return Markup(f'<i class="bi bi-{icon} me-1"></i>{method.replace("_", " ").title()}')
-    
+
     def _format_quick_actions(view, context, model, name):
         actions_html = f'''
         <div class="btn-group btn-group-sm" role="group">
@@ -873,7 +885,7 @@ class PaymentAdminView(SecureModelView):
             </a>'''
         actions_html += '</div>'
         return Markup(actions_html)
-    
+
     column_formatters = {
         'investment': _format_investment_link,
         'investor': _format_investor,
@@ -882,7 +894,7 @@ class PaymentAdminView(SecureModelView):
         'payment_method': _format_payment_method,
         'quick_actions': _format_quick_actions
     }
-    
+
     @action('mark_completed', 'Mark Completed', 'Mark selected payments as completed?')
     def action_mark_completed(self, ids):
         try:
@@ -896,7 +908,7 @@ class PaymentAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('mark_failed', 'Mark Failed', 'Mark selected payments as failed?')
     def action_mark_failed(self, ids):
         try:
@@ -917,17 +929,17 @@ class KYCAdminView(SecureModelView):
         'user_email': 'Email',
         'quick_actions': 'Actions'
     }
-    
+
     def _format_user_link(view, context, model, name):
         if model.user:
             return Markup(f'<a href="{url_for("user.details_view", id=model.user.id)}" class="fw-bold">{model.user.full_name}</a>')
         return "N/A"
-    
+
     def _format_user_email(view, context, model, name):
         if model.user:
             return Markup(f'<a href="mailto:{model.user.email}">{model.user.email}</a>')
         return "N/A"
-    
+
     def _format_status_badge(view, context, model, name):
         status_colors = {
             'pending': 'secondary',
@@ -939,7 +951,7 @@ class KYCAdminView(SecureModelView):
         }
         color = status_colors.get(model.status.value, 'secondary')
         return Markup(f'<span class="badge bg-{color}">{model.status.value.replace("_", " ").title()}</span>')
-    
+
     def _format_quick_actions(view, context, model, name):
         html = f'''
         <div class="btn-group btn-group-sm" role="group">
@@ -955,14 +967,14 @@ class KYCAdminView(SecureModelView):
         </div>
         '''
         return Markup(html)
-    
+
     column_formatters = {
         'user': _format_user_link,
         'user_email': _format_user_email,
         'status': _format_status_badge,
         'quick_actions': _format_quick_actions
     }
-    
+
     @action('approve', 'Approve KYC', 'Approve KYC for selected users?')
     def action_approve(self, ids):
         try:
@@ -978,7 +990,7 @@ class KYCAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('reject', 'Reject KYC', 'Reject KYC for selected users?')
     def action_reject(self, ids):
         try:
@@ -994,7 +1006,7 @@ class KYCAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('mark_under_review', 'Mark Under Review', 'Mark selected as under review?')
     def action_mark_under_review(self, ids):
         try:
@@ -1009,7 +1021,7 @@ class KYCAdminView(SecureModelView):
 class SPVAdminView(SecureModelView):
     column_list = ['name', 'property', 'status', 'total_shares', 'share_price', 'created_at']
     column_filters = ['status', 'created_at']
-    
+
     @action('activate', 'Activate SPVs', 'Activate selected SPVs?')
     def action_activate(self, ids):
         try:
@@ -1019,7 +1031,7 @@ class SPVAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('issue_shares', 'Issue Shares', 'Issue shares for completed investments in selected SPVs?')
     def action_issue_shares(self, ids):
         try:
@@ -1037,7 +1049,7 @@ class SPVAdminView(SecureModelView):
 class DistributionAdminView(SecureModelView):
     column_list = ['spv', 'distribution_type', 'total_amount', 'net_amount', 'distribution_date', 'status', 'processed_at']
     column_filters = ['distribution_type', 'distribution_date', 'status']
-    
+
     @action('process', 'Process Distributions', 'Process payouts for selected distributions?')
     def action_process(self, ids):
         try:
@@ -1046,7 +1058,7 @@ class DistributionAdminView(SecureModelView):
                 shareholders = Shareholder.query.filter_by(spv_id=dist.spv_id).all()
                 total_shares = sum(sh.shares_owned for sh in shareholders) or 1
                 amount_per_share = Decimal(str(dist.net_amount or dist.total_amount)) / Decimal(str(total_shares))
-                
+
                 for sh in shareholders:
                     payout_amount = amount_per_share * sh.shares_owned
                     payout = DistributionPayout(
@@ -1056,7 +1068,7 @@ class DistributionAdminView(SecureModelView):
                         status='completed'
                     )
                     db.session.add(payout)
-                    
+
                     if sh.investor and sh.investor.wallet:
                         transaction = WalletTransaction(
                             wallet=sh.investor.wallet,
@@ -1067,7 +1079,7 @@ class DistributionAdminView(SecureModelView):
                         )
                         db.session.add(transaction)
                         sh.investor.wallet.balance = (sh.investor.wallet.balance or 0) + payout_amount
-                
+
                 dist.status = 'completed'
                 dist.processed_at = datetime.utcnow()
                 count += 1
@@ -1086,7 +1098,7 @@ class DocumentAdminView(SecureModelView):
 class ContractTemplateAdminView(SecureModelView):
     column_list = ['name', 'property', 'is_active', 'is_default', 'version', 'created_at']
     column_filters = ['is_active', 'is_default', 'created_at']
-    
+
     @action('set_default', 'Set as Default', 'Set selected template as default for its property?')
     def action_set_default(self, ids):
         try:
@@ -1101,7 +1113,7 @@ class ContractTemplateAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('activate', 'Activate Templates', 'Activate selected templates?')
     def action_activate(self, ids):
         try:
@@ -1126,7 +1138,7 @@ class AccountAdminView(SecureModelView):
 class JournalEntryAdminView(SecureModelView):
     column_list = ['date', 'description', 'reference_type', 'posting_status', 'created_at']
     column_filters = ['date', 'reference_type', 'posting_status']
-    
+
     @action('post', 'Post Entries', 'Mark selected journal entries as posted?')
     def action_post(self, ids):
         try:
@@ -1143,7 +1155,7 @@ class FileAttachmentAdminView(SecureModelView):
     column_searchable_list = ['original_filename', 'description']
     column_filters = ['attachment_type', 'mime_type', 'created_at']
     form_excluded_columns = ['uploaded_by']
-    
+
     def _format_file_size(view, context, model, name):
         if model.file_size:
             if model.file_size < 1024:
@@ -1153,7 +1165,7 @@ class FileAttachmentAdminView(SecureModelView):
             else:
                 return f"{model.file_size / (1024 * 1024):.1f} MB"
         return "N/A"
-    
+
     def _format_file_link(view, context, model, name):
         if model.file_url:
             icon = 'bi-file-earmark'
@@ -1168,12 +1180,12 @@ class FileAttachmentAdminView(SecureModelView):
                 icon = 'bi-file-excel'
             return Markup(f'<a href="{model.file_url}" target="_blank"><i class="bi {icon} me-1"></i>{model.original_filename}</a>')
         return model.original_filename or "N/A"
-    
+
     column_formatters = {
         'file_size': _format_file_size,
         'original_filename': _format_file_link
     }
-    
+
     @action('delete_files', 'Delete Selected Files', 'Are you sure you want to permanently delete these files?')
     def action_delete_files(self, ids):
         try:
@@ -1195,12 +1207,12 @@ class ESignatureRequestAdminView(SecureModelView):
         'reminder_count': 'Reminders',
         'quick_actions': 'Actions'
     }
-    
+
     def _format_signer_link(view, context, model, name):
         if model.signer:
             return Markup(f'<a href="{url_for("user.details_view", id=model.signer.id)}">{model.signer.full_name}</a>')
         return "N/A"
-    
+
     def _format_status(view, context, model, name):
         status_config = {
             'draft': {'color': 'secondary', 'icon': 'file-earmark'},
@@ -1212,31 +1224,31 @@ class ESignatureRequestAdminView(SecureModelView):
         }
         config = status_config.get(model.status.value, {'color': 'secondary', 'icon': 'question'})
         return Markup(f'<span class="badge bg-{config["color"]}"><i class="bi bi-{config["icon"]} me-1"></i>{model.status.value.title()}</span>')
-    
+
     def _format_investment_link(view, context, model, name):
         if model.investment:
             return Markup(f'<a href="{url_for("investment.details_view", id=model.investment.id)}">{model.investment.reference_number}</a>')
         return "-"
-    
+
     def _format_document_link(view, context, model, name):
         if model.document:
             return Markup(f'<a href="{model.document.file_url}" target="_blank"><i class="bi bi-file-pdf me-1"></i>{model.document.name[:25]}...</a>' if len(model.document.name) > 25 else f'<a href="{model.document.file_url}" target="_blank"><i class="bi bi-file-pdf me-1"></i>{model.document.name}</a>')
         return "-"
-    
+
     def _format_reminders(view, context, model, name):
         count = model.reminder_count or 0
         if count == 0:
             return Markup('<span class="text-muted">-</span>')
         return Markup(f'<span class="badge bg-secondary">{count}</span>')
-    
+
     def _format_quick_actions(view, context, model, name):
         actions_html = '<div class="btn-group btn-group-sm" role="group">'
-        
+
         actions_html += f'''
             <a href="{url_for('admin_esign_detail', esign_id=model.id)}" class="btn btn-outline-primary" title="View Details" data-bs-toggle="tooltip">
                 <i class="bi bi-eye"></i>
             </a>'''
-        
+
         if model.status.value == 'draft':
             actions_html += f'''
             <button type="button" class="btn btn-outline-success" title="Send for Signature" data-bs-toggle="tooltip"
@@ -1253,22 +1265,22 @@ class ESignatureRequestAdminView(SecureModelView):
                     onclick="fetch('/api/esign/{model.id}/remind', {{method: 'POST'}}).then(() => location.reload())">
                 <i class="bi bi-bell"></i>
             </button>'''
-        
+
         if model.document and model.document.file_url:
             actions_html += f'''
             <a href="{model.document.file_url}" target="_blank" class="btn btn-outline-info" title="View Document" data-bs-toggle="tooltip">
                 <i class="bi bi-file-pdf"></i>
             </a>'''
-        
+
         if model.signer_id:
             actions_html += f'''
             <a href="{url_for('admin_user_profile', user_id=model.signer_id)}" class="btn btn-outline-secondary" title="View Signer" data-bs-toggle="tooltip">
                 <i class="bi bi-person"></i>
             </a>'''
-        
+
         actions_html += '</div>'
         return Markup(actions_html)
-    
+
     column_formatters = {
         'signer': _format_signer_link,
         'status': _format_status,
@@ -1277,7 +1289,7 @@ class ESignatureRequestAdminView(SecureModelView):
         'reminder_count': _format_reminders,
         'quick_actions': _format_quick_actions
     }
-    
+
     @action('send', 'Send for Signature', 'Send selected requests for signature?')
     def action_send(self, ids):
         try:
@@ -1294,7 +1306,7 @@ class ESignatureRequestAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('mark_signed', 'Mark as Signed', 'Mark selected requests as signed?')
     def action_mark_signed(self, ids):
         try:
@@ -1314,7 +1326,7 @@ class ESignatureRequestAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('send_reminder', 'Send Reminder', 'Send reminder for selected pending requests?')
     def action_send_reminder(self, ids):
         try:
@@ -1331,7 +1343,7 @@ class ESignatureRequestAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('mark_expired', 'Mark as Expired', 'Mark selected requests as expired?')
     def action_mark_expired(self, ids):
         try:
@@ -1382,18 +1394,18 @@ class ContractAgreementAdminView(SecureModelView):
     column_list = ['name', 'agreement_type', 'version', 'is_active', 'effective_date', 'created_at']
     column_filters = ['agreement_type', 'is_active', 'effective_date']
     form_excluded_columns = ['creator']
-    
+
     form_overrides = {
         'sections': JSONTextAreaField,
         'covenants': JSONTextAreaField,
     }
-    
+
     form_args = {
         'sections': {'label': 'Contract Sections (one per line or JSON)', 'description': 'Enter section titles, one per line'},
         'covenants': {'label': 'Covenants (one per line or JSON)', 'description': 'Enter covenants, one per line'},
         'template_content': {'label': 'Template Content', 'description': 'Full contract template text'},
     }
-    
+
     form_widget_args = {
         'template_content': {'rows': 10},
         'sections': {'rows': 8},
@@ -1404,7 +1416,7 @@ class LegalAppendixAdminView(SecureModelView):
     column_list = ['title', 'appendix_type', 'version', 'is_active', 'effective_date', 'last_reviewed_at']
     column_filters = ['appendix_type', 'is_active', 'effective_date']
     form_excluded_columns = ['reviewer']
-    
+
     form_widget_args = {
         'content': {'rows': 15},
         'examples': {'rows': 8},
@@ -1428,11 +1440,11 @@ class PageAdminView(SecureModelView):
     column_filters = ['is_published', 'page_type']
     column_searchable_list = ['title', 'slug']
     form_excluded_columns = ['form_submissions', 'creator']
-    
+
     column_formatters = {
         'title': lambda v, c, m, p: Markup(f'<a href="/admin/page-editor/{m.id}">{m.title}</a>')
     }
-    
+
     @action('publish', 'Publish Pages', 'Publish selected pages?')
     def action_publish(self, ids):
         try:
@@ -1442,7 +1454,7 @@ class PageAdminView(SecureModelView):
         except Exception as e:
             db.session.rollback()
             flash(f'Error: {str(e)}', 'danger')
-    
+
     @action('unpublish', 'Unpublish Pages', 'Unpublish selected pages?')
     def action_unpublish(self, ids):
         try:
@@ -1459,7 +1471,7 @@ class FormSubmissionAdminView(SecureModelView):
     column_filters = ['is_read', 'submitted_at']
     can_create = False
     can_edit = False
-    
+
     @action('mark_read', 'Mark as Read', 'Mark selected submissions as read?')
     def action_mark_read(self, ids):
         try:
@@ -1485,7 +1497,7 @@ def index():
     properties = Property.query.filter(
         Property.status.in_([PropertyStatus.PUBLISHED, PropertyStatus.FUNDING])
     ).order_by(Property.created_at.desc()).limit(6).all()
-    
+
     property_ids = [p.id for p in properties]
     featured_media = PropertyMedia.query.filter(
         PropertyMedia.property_id.in_(property_ids),
@@ -1493,7 +1505,7 @@ def index():
         PropertyMedia.is_active == True
     ).all()
     featured_images = {m.property_id: m.file_url for m in featured_media}
-    
+
     return render_template('index.html', properties=properties, featured_images=featured_images)
 
 
@@ -1526,30 +1538,30 @@ def register():
         confirm_password = request.form.get('confirm_password', '')
         first_name = request.form.get('first_name', '').strip()
         last_name = request.form.get('last_name', '').strip()
-        
+
         logger.debug(f"Registration attempt for email: {email}")
-        
+
         if not email or not password:
             logger.warning(f"Registration failed - missing email or password")
             flash('Email and password are required.', 'danger')
             return render_template('register.html')
-        
+
         if password != confirm_password:
             logger.warning(f"Registration failed - password mismatch for email: {email}")
             flash('Passwords do not match.', 'danger')
             return render_template('register.html')
-        
+
         if len(password) < 8:
             logger.warning(f"Registration failed - password too short for email: {email}")
             flash('Password must be at least 8 characters.', 'danger')
             return render_template('register.html')
-        
+
         existing_user = User.query.filter_by(email=email).first()
         if existing_user:
             logger.warning(f"Registration failed - email already exists: {email}")
             flash('An account with this email already exists.', 'danger')
             return render_template('register.html')
-        
+
         user = User(
             email=email,
             password_hash=generate_password_hash(password),
@@ -1558,21 +1570,21 @@ def register():
             role=UserRole.INVESTOR
         )
         db.session.add(user)
-        
+
         wallet = Wallet(user=user)
         db.session.add(wallet)
-        
+
         kyc = KYC(user=user)
         db.session.add(kyc)
-        
+
         db.session.commit()
-        
+
         logger.info(f"New user registered successfully: {email} (ID: {user.id})")
-        
+
         session['user_id'] = str(user.id)
         flash('Registration successful! Please complete your KYC verification.', 'success')
         return redirect(url_for('kyc_onboarding'))
-    
+
     return render_template('register.html')
 
 
@@ -1582,35 +1594,35 @@ def login():
     if request.method == 'POST':
         email = request.form.get('email', '').strip().lower()
         password = request.form.get('password', '')
-        
+
         logger.debug(f"Login attempt for email: {email}")
-        
+
         user = User.query.filter_by(email=email).first()
-        
+
         if user and check_password_hash(user.password_hash, password):
             if not user.is_active:
                 logger.warning(f"Login failed - account deactivated: {email}")
                 flash('Your account has been deactivated.', 'danger')
                 return render_template('login.html')
-            
+
             session['user_id'] = str(user.id)
             user.last_login = datetime.utcnow()
             db.session.commit()
-            
+
             logger.info(f"User logged in successfully: {email} (ID: {user.id}, Role: {user.role.value})")
-            
+
             next_page = request.args.get('next')
             if next_page:
                 return redirect(next_page)
-            
+
             if user.role in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
                 return redirect(url_for('admin.index'))
-            
+
             return redirect(url_for('investor_dashboard'))
-        
+
         logger.warning(f"Login failed - invalid credentials for email: {email}")
         flash('Invalid email or password.', 'danger')
-    
+
     return render_template('login.html')
 
 
@@ -1628,12 +1640,12 @@ def logout():
 def kyc_onboarding():
     user = get_current_user()
     kyc = user.kyc
-    
+
     if not kyc:
         kyc = KYC(user=user)
         db.session.add(kyc)
         db.session.commit()
-    
+
     if request.method == 'POST':
         kyc.date_of_birth = datetime.strptime(request.form.get('date_of_birth'), '%Y-%m-%d').date() if request.form.get('date_of_birth') else None
         kyc.nationality = request.form.get('nationality')
@@ -1648,7 +1660,7 @@ def kyc_onboarding():
         kyc.accredited_investor = request.form.get('accredited_investor') == 'on'
         kyc.risk_acknowledgement = request.form.get('risk_acknowledgement') == 'on'
         kyc.terms_accepted = request.form.get('terms_accepted') == 'on'
-        
+
         if kyc.terms_accepted and kyc.risk_acknowledgement:
             kyc.status = KYCStatus.SUBMITTED
             kyc.submitted_at = datetime.utcnow()
@@ -1656,10 +1668,10 @@ def kyc_onboarding():
         else:
             kyc.status = KYCStatus.PENDING
             flash('Please accept the terms and risk acknowledgement to submit your KYC.', 'warning')
-        
+
         db.session.commit()
         return redirect(url_for('investor_dashboard'))
-    
+
     return render_template('kyc_onboarding.html', kyc=kyc)
 
 
@@ -1669,7 +1681,7 @@ def properties_list():
     properties = Property.query.filter(
         Property.status.in_([PropertyStatus.PUBLISHED, PropertyStatus.FUNDING])
     ).order_by(Property.created_at.desc()).paginate(page=page, per_page=12)
-    
+
     property_ids = [p.id for p in properties.items]
     featured_media = PropertyMedia.query.filter(
         PropertyMedia.property_id.in_(property_ids),
@@ -1677,29 +1689,29 @@ def properties_list():
         PropertyMedia.is_active == True
     ).all()
     featured_images = {m.property_id: m.file_url for m in featured_media}
-    
+
     return render_template('properties.html', properties=properties, featured_images=featured_images)
 
 
 @app.route('/properties/<slug>')
 def property_detail(slug):
     property = Property.query.filter_by(slug=slug).first_or_404()
-    
+
     featured_media = PropertyMedia.query.filter_by(
         property_id=property.id,
         media_type=PropertyMediaType.FEATURED_IMAGE,
         is_active=True
     ).order_by(PropertyMedia.created_at.desc()).first()
-    
+
     gallery_media = PropertyMedia.query.filter_by(
         property_id=property.id,
         media_type=PropertyMediaType.GALLERY_IMAGE,
         is_active=True
     ).order_by(PropertyMedia.display_order, PropertyMedia.created_at.desc()).all()
-    
+
     featured_image = featured_media.file_url if featured_media else property.featured_image_url
     gallery_images = [m.file_url for m in gallery_media] if gallery_media else property.gallery_images
-    
+
     return render_template('property_detail.html', 
                           property=property,
                           featured_image=featured_image,
@@ -1714,22 +1726,22 @@ def view_property(property_id):
     if not property:
         flash('Property not found.', 'danger')
         return redirect(url_for('property.index_view'))
-    
+
     featured_media = PropertyMedia.query.filter_by(
         property_id=property.id,
         media_type=PropertyMediaType.FEATURED_IMAGE,
         is_active=True
     ).order_by(PropertyMedia.created_at.desc()).first()
-    
+
     gallery_media = PropertyMedia.query.filter_by(
         property_id=property.id,
         media_type=PropertyMediaType.GALLERY_IMAGE,
         is_active=True
     ).order_by(PropertyMedia.display_order, PropertyMedia.created_at.desc()).all()
-    
+
     featured_image = featured_media.file_url if featured_media else property.featured_image_url
     gallery_images = [m.file_url for m in gallery_media] if gallery_media else property.gallery_images
-    
+
     return render_template('property_detail.html', 
                           property=property,
                           featured_image=featured_image,
@@ -1742,38 +1754,38 @@ def view_property(property_id):
 def invest(property_id):
     user = get_current_user()
     logger.info(f"Investment page accessed for property {property_id} by user {user.id}")
-    
+
     property = db.session.get(Property, property_id)
     if not property or property.status not in [PropertyStatus.PUBLISHED, PropertyStatus.FUNDING]:
         logger.warning(f"Investment attempt on unavailable property: {property_id}")
         flash('This property is not available for investment.', 'danger')
         return redirect(url_for('properties_list'))
-    
+
     if request.method == 'POST':
         tickets = int(request.form.get('tickets', 1))
         amount = Decimal(str(tickets)) * property.ticket_price
-        
+
         logger.debug(f"Investment request: {tickets} tickets, amount: ${amount} for property {property.title}")
-        
+
         if property.max_investment and amount > property.max_investment:
             logger.warning(f"Investment exceeds maximum: ${amount} > ${property.max_investment}")
             flash(f'Maximum investment is {property.max_investment}.', 'danger')
             return render_template('invest.html', property=property)
-        
+
         if property.min_investment and amount < property.min_investment:
             logger.warning(f"Investment below minimum: ${amount} < ${property.min_investment}")
             flash(f'Minimum investment is {property.min_investment}.', 'danger')
             return render_template('invest.html', property=property)
-        
+
         available_tickets = (property.total_tickets or 0) - (property.tickets_sold or 0)
         if property.total_tickets and tickets > available_tickets:
             logger.warning(f"Not enough tickets: requested {tickets}, available {available_tickets}")
             flash(f'Only {available_tickets} tickets are available.', 'danger')
             return render_template('invest.html', property=property)
-        
+
         platform_fee = amount * Decimal('0.02')
         net_amount = amount - platform_fee
-        
+
         investment = Investment(
             investor=user,
             property=property,
@@ -1786,11 +1798,11 @@ def invest(property_id):
         )
         db.session.add(investment)
         db.session.commit()
-        
+
         logger.info(f"Investment created: {investment.reference_number}, Amount: ${amount}, User: {user.id}, Property: {property.id}")
-        
+
         return redirect(url_for('contract_review', investment_id=investment.id))
-    
+
     return render_template('invest.html', property=property)
 
 
@@ -1801,20 +1813,20 @@ def contract_review(investment_id):
     if not investment:
         flash('Investment not found.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     user = get_current_user()
     if str(investment.investor_id) != str(user.id):
         flash('You do not have access to this investment.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     template = ContractTemplate.query.filter_by(
         property_id=investment.property_id,
         is_active=True
     ).first()
-    
+
     if not template:
         template = ContractTemplate.query.filter_by(is_default=True, is_active=True).first()
-    
+
     return render_template('contract_review.html', investment=investment, template=template)
 
 
@@ -1823,21 +1835,21 @@ def contract_review(investment_id):
 def sign_contract(investment_id):
     user = get_current_user()
     logger.info(f"Contract signing attempt for investment {investment_id} by user {user.id}")
-    
+
     investment = db.session.get(Investment, investment_id)
     if not investment:
         logger.warning(f"Contract signing failed - investment not found: {investment_id}")
         flash('Investment not found.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     if str(investment.investor_id) != str(user.id):
         logger.warning(f"Unauthorized contract signing attempt: user {user.id} for investment {investment_id}")
         flash('Unauthorized.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     investment.status = InvestmentStatus.CONTRACT_SIGNED
     investment.contract_signed_at = datetime.utcnow()
-    
+
     document = Document(
         user=user,
         property=investment.property,
@@ -1849,11 +1861,11 @@ def sign_contract(investment_id):
     )
     db.session.add(document)
     investment.contract = document
-    
+
     db.session.commit()
-    
+
     logger.info(f"Contract signed successfully: Investment {investment.reference_number}, User: {user.id}")
-    
+
     return redirect(url_for('payment_page', investment_id=investment.id))
 
 
@@ -1864,19 +1876,19 @@ def payment_page(investment_id):
     if not investment:
         flash('Investment not found.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     user = get_current_user()
     if str(investment.investor_id) != str(user.id):
         flash('You do not have access to this payment.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     if investment.status not in [InvestmentStatus.CONTRACT_SIGNED, InvestmentStatus.PAYMENT_PENDING]:
         flash('Please sign the contract first.', 'warning')
         return redirect(url_for('contract_review', investment_id=investment.id))
-    
+
     investment.status = InvestmentStatus.PAYMENT_PENDING
     db.session.commit()
-    
+
     return render_template('payment.html', investment=investment)
 
 
@@ -1884,24 +1896,24 @@ def payment_page(investment_id):
 @login_required
 def investor_dashboard():
     user = get_current_user()
-    
+
     investments = Investment.query.filter_by(investor_id=user.id).order_by(Investment.created_at.desc()).all()
-    
+
     wallet = user.wallet
     if not wallet:
         wallet = Wallet(user=user)
         db.session.add(wallet)
         db.session.commit()
-    
+
     stats = {
         'total_invested': sum(i.amount for i in investments if i.status == InvestmentStatus.COMPLETED) or Decimal('0'),
         'active_investments': len([i for i in investments if i.status == InvestmentStatus.COMPLETED]),
         'pending_investments': len([i for i in investments if i.status in [InvestmentStatus.PENDING, InvestmentStatus.CONTRACT_SENT, InvestmentStatus.PAYMENT_PENDING]]),
         'total_returns': wallet.total_returns or Decimal('0'),
     }
-    
+
     notifications = Notification.query.filter_by(user_id=user.id, is_read=False).order_by(Notification.created_at.desc()).limit(5).all()
-    
+
     return render_template('dashboard.html', 
                           user=user, 
                           investments=investments, 
@@ -1915,14 +1927,14 @@ def investor_dashboard():
 def wallet_page():
     user = get_current_user()
     wallet = user.wallet
-    
+
     if not wallet:
         wallet = Wallet(user=user)
         db.session.add(wallet)
         db.session.commit()
-    
+
     transactions = WalletTransaction.query.filter_by(wallet_id=wallet.id).order_by(WalletTransaction.created_at.desc()).limit(50).all()
-    
+
     return render_template('wallet.html', wallet=wallet, transactions=transactions)
 
 
@@ -1942,12 +1954,12 @@ def delete_document(document_id):
     if not document:
         flash('Document not found.', 'danger')
         return redirect(url_for('documents_page'))
-    
+
     user = get_current_user()
     if str(document.user_id) != str(user.id) and user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
         flash('You do not have permission to delete this document.', 'danger')
         return redirect(url_for('documents_page'))
-    
+
     try:
         doc_name = document.name
         audit_log = AuditLog(
@@ -1969,7 +1981,7 @@ def delete_document(document_id):
         db.session.rollback()
         logger.error(f"Error deleting document {document_id}: {str(e)}")
         flash(f'Error deleting document: {str(e)}', 'danger')
-    
+
     return redirect(url_for('documents_page'))
 
 
@@ -1977,21 +1989,21 @@ def delete_document(document_id):
 @login_required
 def portfolio_page():
     user = get_current_user()
-    
+
     shareholdings = Shareholder.query.filter_by(investor_id=user.id).all()
-    
+
     total_shares = sum(s.shares_owned for s in shareholdings)
     total_value = sum(s.shares_owned * (s.spv.share_price or Decimal('0')) for s in shareholdings if s.spv)
-    
+
     distributions = []
     for sh in shareholdings:
         if sh.spv:
             dist_payments = DistributionPayment.query.filter_by(shareholder_id=sh.id).order_by(DistributionPayment.created_at.desc()).all()
             distributions.extend(dist_payments)
-    
+
     distributions.sort(key=lambda x: x.created_at, reverse=True)
     total_distributions = sum(d.amount for d in distributions if d.status and d.status.value == 'paid')
-    
+
     return render_template('portfolio.html', 
                           shareholdings=shareholdings,
                           distributions=distributions[:20],
@@ -2004,7 +2016,7 @@ def portfolio_page():
 @admin_required
 def api_create_property():
     data = request.get_json()
-    
+
     property = Property(
         title=data['title'],
         slug=generate_slug(data['title']),
@@ -2033,10 +2045,10 @@ def api_create_property():
         status=PropertyStatus.DRAFT,
         created_by=session['user_id']
     )
-    
+
     db.session.add(property)
     db.session.commit()
-    
+
     return jsonify({'success': True, 'property_id': str(property.id), 'slug': property.slug})
 
 
@@ -2047,7 +2059,7 @@ def api_publish_property(property_id):
     property_obj = db.session.get(Property, property_uuid_obj)
     if not property_obj:
         return jsonify({'error': 'Property not found'}), 404
-    
+
     validation_errors = validate_property_media_for_publish(property_uuid_obj)
     if validation_errors:
         return jsonify({
@@ -2055,23 +2067,23 @@ def api_publish_property(property_id):
             'validation_errors': validation_errors,
             'message': 'Please upload required images via admin backend before publishing'
         }), 400
-    
+
     now = datetime.utcnow()
-    
+
     property_media = PropertyMedia.query.filter_by(
         property_id=property_uuid_obj,
         is_active=True
     ).all()
-    
+
     for media in property_media:
         if not media.locked_at:
             media.locked_at = now
         if not media.original_property_id:
             media.original_property_id = property_uuid_obj
-    
+
     property_obj.status = PropertyStatus.PUBLISHED
     property_obj.published_at = now
-    
+
     if not property_obj.spv:
         spv = SPV(
             property=property_obj,
@@ -2081,10 +2093,10 @@ def api_publish_property(property_id):
             share_price=property_obj.ticket_price
         )
         db.session.add(spv)
-    
+
     db.session.commit()
     logger.info(f"Property {property_id} published successfully, {len(property_media)} media files locked at {now}")
-    
+
     return jsonify({'success': True, 'status': property_obj.status.value})
 
 
@@ -2094,11 +2106,11 @@ def api_start_funding(property_id):
     property = db.session.get(Property, property_id)
     if not property:
         return jsonify({'error': 'Property not found'}), 404
-    
+
     property.status = PropertyStatus.FUNDING
     property.funding_start_date = date.today()
     db.session.commit()
-    
+
     return jsonify({'success': True, 'status': property.status.value})
 
 
@@ -2106,7 +2118,7 @@ def api_start_funding(property_id):
 @admin_required
 def api_create_contract_template():
     data = request.get_json()
-    
+
     template = ContractTemplate(
         name=data['name'],
         description=data.get('description'),
@@ -2119,10 +2131,10 @@ def api_create_contract_template():
         is_default=data.get('is_default', False),
         created_by=session['user_id']
     )
-    
+
     db.session.add(template)
     db.session.commit()
-    
+
     return jsonify({'success': True, 'template_id': str(template.id)})
 
 
@@ -2132,9 +2144,9 @@ def api_confirm_payment(investment_id):
     investment = db.session.get(Investment, investment_id)
     if not investment:
         return jsonify({'error': 'Investment not found'}), 404
-    
+
     data = request.get_json()
-    
+
     payment = Payment(
         investment=investment,
         amount=investment.amount,
@@ -2143,24 +2155,24 @@ def api_confirm_payment(investment_id):
         processed_at=datetime.utcnow()
     )
     db.session.add(payment)
-    
+
     investment.status = InvestmentStatus.COMPLETED
-    
+
     property = investment.property
     property.current_funding = (property.current_funding or Decimal('0')) + investment.amount
     property.tickets_sold = (property.tickets_sold or 0) + investment.tickets_purchased
-    
+
     if property.current_funding >= property.funding_target:
         property.status = PropertyStatus.FUNDED
         if property.spv:
             property.spv.status = SPVStatus.ACTIVE
         process_spv_share_issuance(property.id)
-    
+
     investor = investment.investor
     wallet = investor.wallet
     if wallet:
         wallet.total_invested = (wallet.total_invested or Decimal('0')) + investment.amount
-    
+
     create_journal_entry(
         description=f"Investment received - {investment.reference_number}",
         lines=[
@@ -2171,9 +2183,9 @@ def api_confirm_payment(investment_id):
         reference_type='investment',
         reference_id=investment.id
     )
-    
+
     db.session.commit()
-    
+
     return jsonify({'success': True, 'status': investment.status.value})
 
 
@@ -2183,9 +2195,9 @@ def api_refund_investment(investment_id):
     investment = db.session.get(Investment, investment_id)
     if not investment:
         return jsonify({'error': 'Investment not found'}), 404
-    
+
     data = request.get_json()
-    
+
     refund = Refund(
         investment=investment,
         amount=investment.amount,
@@ -2196,15 +2208,15 @@ def api_refund_investment(investment_id):
         processed_by=session['user_id']
     )
     db.session.add(refund)
-    
+
     investment.status = InvestmentStatus.REFUNDED
-    
+
     property = investment.property
     if property.current_funding:
         property.current_funding = max(Decimal('0'), property.current_funding - investment.amount)
     if property.tickets_sold:
         property.tickets_sold = max(0, property.tickets_sold - investment.tickets_purchased)
-    
+
     create_journal_entry(
         description=f"Investment refund - {investment.reference_number}",
         lines=[
@@ -2215,9 +2227,9 @@ def api_refund_investment(investment_id):
         reference_type='refund',
         reference_id=refund.id
     )
-    
+
     db.session.commit()
-    
+
     return jsonify({'success': True, 'refund_id': str(refund.id)})
 
 
@@ -2227,25 +2239,25 @@ def api_issue_shares(spv_id):
     spv = db.session.get(SPV, spv_id)
     if not spv:
         return jsonify({'error': 'SPV not found'}), 404
-    
+
     investments = Investment.query.filter_by(
         property_id=spv.property_id,
         status=InvestmentStatus.COMPLETED
     ).all()
-    
+
     total_investment = sum(i.amount for i in investments)
-    
+
     for investment in investments:
         existing = Shareholder.query.filter_by(
             spv_id=spv.id,
             investment_id=investment.id
         ).first()
-        
+
         if existing:
             continue
-        
+
         share_percentage = (investment.amount / total_investment) * 100 if total_investment > 0 else 0
-        
+
         shareholder = Shareholder(
             spv=spv,
             investor_id=investment.investor_id,
@@ -2256,7 +2268,7 @@ def api_issue_shares(spv_id):
             issue_date=date.today()
         )
         db.session.add(shareholder)
-        
+
         cert = Document(
             user_id=investment.investor_id,
             property_id=spv.property_id,
@@ -2266,10 +2278,10 @@ def api_issue_shares(spv_id):
         )
         db.session.add(cert)
         shareholder.share_certificate_url = cert.file_url
-    
+
     spv.status = SPVStatus.ACTIVE
     db.session.commit()
-    
+
     return jsonify({'success': True, 'shareholders_count': len(investments)})
 
 
@@ -2277,15 +2289,15 @@ def api_issue_shares(spv_id):
 @admin_required
 def api_create_distribution():
     data = request.get_json()
-    
+
     spv = db.session.get(SPV, data['spv_id'])
     if not spv:
         return jsonify({'error': 'SPV not found'}), 404
-    
+
     total_amount = Decimal(str(data['total_amount']))
     platform_fee = total_amount * Decimal('0.10')
     net_amount = total_amount - platform_fee
-    
+
     distribution = Distribution(
         spv=spv,
         distribution_type=DistributionType(data.get('distribution_type', 'rental')),
@@ -2298,12 +2310,12 @@ def api_create_distribution():
     )
     db.session.add(distribution)
     db.session.flush()
-    
+
     shareholders = Shareholder.query.filter_by(spv_id=spv.id, is_active=True).all()
-    
+
     for shareholder in shareholders:
         payout_amount = net_amount * (shareholder.share_percentage / Decimal('100'))
-        
+
         payout = DistributionPayout(
             distribution=distribution,
             shareholder=shareholder,
@@ -2311,9 +2323,9 @@ def api_create_distribution():
             status='pending'
         )
         db.session.add(payout)
-    
+
     db.session.commit()
-    
+
     return jsonify({'success': True, 'distribution_id': str(distribution.id)})
 
 
@@ -2323,19 +2335,19 @@ def api_process_distribution(distribution_id):
     distribution = db.session.get(Distribution, distribution_id)
     if not distribution:
         return jsonify({'error': 'Distribution not found'}), 404
-    
+
     payouts = DistributionPayout.query.filter_by(distribution_id=distribution.id).all()
-    
+
     for payout in payouts:
         shareholder = payout.shareholder
         investor = shareholder.investor
         wallet = investor.wallet
-        
+
         if wallet:
             balance_before = wallet.balance
             wallet.balance = (wallet.balance or Decimal('0')) + payout.amount
             wallet.total_returns = (wallet.total_returns or Decimal('0')) + payout.amount
-            
+
             transaction = WalletTransaction(
                 wallet=wallet,
                 transaction_type='distribution',
@@ -2348,13 +2360,13 @@ def api_process_distribution(distribution_id):
             )
             db.session.add(transaction)
             payout.wallet_transaction = transaction
-        
+
         payout.status = 'completed'
         payout.processed_at = datetime.utcnow()
-    
+
     distribution.status = 'completed'
     distribution.processed_at = datetime.utcnow()
-    
+
     create_journal_entry(
         description=f"Distribution processed - {distribution.spv.name}",
         lines=[
@@ -2365,9 +2377,9 @@ def api_process_distribution(distribution_id):
         reference_type='distribution',
         reference_id=distribution.id
     )
-    
+
     db.session.commit()
-    
+
     return jsonify({'success': True, 'payouts_processed': len(payouts)})
 
 
@@ -2375,15 +2387,15 @@ def api_process_distribution(distribution_id):
 @admin_required
 def api_export_ledger():
     data = request.get_json()
-    
+
     date_from = datetime.strptime(data['date_from'], '%Y-%m-%d').date()
     date_to = datetime.strptime(data['date_to'], '%Y-%m-%d').date()
-    
+
     entries = JournalEntry.query.filter(
         JournalEntry.date >= date_from,
         JournalEntry.date <= date_to
     ).order_by(JournalEntry.date).all()
-    
+
     export_data = []
     for entry in entries:
         for line in entry.lines:
@@ -2394,7 +2406,7 @@ def api_export_ledger():
                 'debit': float(line.amount) if line.is_debit else 0,
                 'credit': float(line.amount) if not line.is_debit else 0,
             })
-    
+
     ledger_export = LedgerExport(
         export_type='journal_entries',
         date_from=date_from,
@@ -2406,7 +2418,7 @@ def api_export_ledger():
     )
     db.session.add(ledger_export)
     db.session.commit()
-    
+
     return jsonify({
         'success': True,
         'export_id': str(ledger_export.id),
@@ -2420,22 +2432,22 @@ def api_export_ledger():
 def api_get_metrics():
     total_funding = db.session.query(func.sum(Property.current_funding)).scalar() or 0
     total_target = db.session.query(func.sum(Property.funding_target)).scalar() or 1
-    
+
     total_revenue = db.session.query(
         func.sum(JournalLine.amount)
     ).filter(
         JournalLine.account_code.in_(['4100', '4110', '4200', '4300']),
         JournalLine.is_debit == False
     ).scalar() or 0
-    
+
     total_investors = db.session.query(func.count(User.id)).filter(
         User.role == UserRole.INVESTOR
     ).scalar()
-    
+
     active_spvs = db.session.query(func.count(SPV.id)).filter(
         SPV.status == SPVStatus.ACTIVE
     ).scalar()
-    
+
     return jsonify({
         'total_funding': float(total_funding),
         'total_target': float(total_target),
@@ -2451,11 +2463,11 @@ def api_get_metrics():
 def get_storage_upload_url():
     """Get a presigned URL for file upload"""
     from storage_service import StorageService, ObjectStorageError
-    
+
     data = request.get_json()
     file_type = data.get('file_type', 'document')
     entity_id = data.get('entity_id', '')
-    
+
     try:
         storage = StorageService()
         result = storage.get_upload_url(f"{file_type}/{entity_id}" if entity_id else file_type)
@@ -2469,13 +2481,13 @@ def get_storage_upload_url():
 def get_storage_download_url():
     """Get a presigned URL for file download"""
     from storage_service import StorageService, ObjectStorageError
-    
+
     data = request.get_json()
     object_path = data.get('object_path', '')
-    
+
     if not object_path:
         return jsonify({'error': 'object_path is required'}), 400
-    
+
     try:
         storage = StorageService()
         url = storage.get_download_url(object_path)
@@ -2489,18 +2501,18 @@ def get_storage_download_url():
 def generate_contract(investment_id):
     """Generate a contract for an investment"""
     from services import ContractGenerationService
-    
+
     investment = db.session.get(Investment, investment_id)
     if not investment:
         return jsonify({'error': 'Investment not found'}), 404
-    
+
     user = get_current_user()
     if str(investment.investor_id) != str(user.id) and user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
         return jsonify({'error': 'Unauthorized'}), 403
-    
+
     property_obj = investment.property
     spv = property_obj.spv if property_obj else None
-    
+
     template_content = None
     default_template = ContractTemplate.query.filter_by(
         property_id=property_obj.id,
@@ -2509,7 +2521,7 @@ def generate_contract(investment_id):
     ).first()
     if default_template and default_template.template_content:
         template_content = default_template.template_content
-    
+
     contract_html = ContractGenerationService.generate_contract(
         investment=investment,
         investor=user,
@@ -2517,7 +2529,7 @@ def generate_contract(investment_id):
         spv=spv,
         template_content=template_content
     )
-    
+
     contract_doc = Document(
         user=user,
         property=property_obj,
@@ -2527,11 +2539,11 @@ def generate_contract(investment_id):
         document_metadata={'contract_html': contract_html}
     )
     db.session.add(contract_doc)
-    
+
     investment.status = InvestmentStatus.CONTRACT_SENT
-    
+
     db.session.commit()
-    
+
     return jsonify({
         'success': True,
         'contract_id': str(contract_doc.id),
@@ -2546,14 +2558,14 @@ def api_sign_contract(investment_id):
     investment = db.session.get(Investment, investment_id)
     if not investment:
         return jsonify({'error': 'Investment not found'}), 404
-    
+
     user = get_current_user()
     if str(investment.investor_id) != str(user.id):
         return jsonify({'error': 'Unauthorized'}), 403
-    
+
     data = request.get_json() or {}
     signature_data = data.get('signature')
-    
+
     document = Document(
         user=user,
         property=investment.property,
@@ -2564,13 +2576,13 @@ def api_sign_contract(investment_id):
         signed_at=datetime.utcnow()
     )
     db.session.add(document)
-    
+
     investment.status = InvestmentStatus.CONTRACT_SIGNED
     investment.contract_signed_at = datetime.utcnow()
     investment.contract = document
-    
+
     db.session.commit()
-    
+
     return jsonify({'success': True, 'contract_id': str(document.id)})
 
 
@@ -2579,22 +2591,22 @@ def api_sign_contract(investment_id):
 def generate_certificate(shareholder_id):
     """Generate a share certificate for a shareholder"""
     from services import ShareCertificateService
-    
+
     shareholder = db.session.get(Shareholder, shareholder_id)
     if not shareholder:
         return jsonify({'error': 'Shareholder not found'}), 404
-    
+
     spv = shareholder.spv
     property_obj = spv.property if spv else None
     investment = shareholder.investment
-    
+
     certificate_html = ShareCertificateService.generate_certificate(
         shareholder=shareholder,
         spv=spv,
         property_obj=property_obj,
         investment=investment
     )
-    
+
     cert_doc = Document(
         user_id=shareholder.investor_id,
         property=property_obj,
@@ -2604,11 +2616,11 @@ def generate_certificate(shareholder_id):
         document_metadata={'certificate_html': certificate_html}
     )
     db.session.add(cert_doc)
-    
+
     shareholder.share_certificate_url = f"/documents/{cert_doc.id}"
-    
+
     db.session.commit()
-    
+
     return jsonify({
         'success': True,
         'certificate_id': str(cert_doc.id),
@@ -2624,12 +2636,12 @@ def view_document(document_id):
     if not document:
         flash('Document not found.', 'danger')
         return redirect(url_for('documents'))
-    
+
     user = get_current_user()
     if document.user_id and str(document.user_id) != str(user.id) and user.role not in [UserRole.ADMIN, UserRole.SUPER_ADMIN]:
         flash('You do not have access to this document.', 'danger')
         return redirect(url_for('documents'))
-    
+
     if document.document_metadata and 'contract_html' in document.document_metadata:
         return document.document_metadata['contract_html']
     elif document.document_metadata and 'certificate_html' in document.document_metadata:
@@ -2648,7 +2660,7 @@ def view_property_document(document_id):
     if not doc:
         flash('Document not found.', 'danger')
         return redirect(url_for('properties_list'))
-    
+
     if not doc.is_public:
         user = get_current_user()
         if not user:
@@ -2662,7 +2674,7 @@ def view_property_document(document_id):
             if not has_investment:
                 flash('You do not have access to this document.', 'danger')
                 return redirect(url_for('properties_list'))
-    
+
     if doc.file_url:
         if doc.file_url.startswith('/objects/'):
             try:
@@ -2688,7 +2700,7 @@ def download_property_document(document_id):
     if not doc:
         flash('Document not found.', 'danger')
         return redirect(url_for('properties_list'))
-    
+
     if not doc.is_public:
         user = get_current_user()
         if not user:
@@ -2702,7 +2714,7 @@ def download_property_document(document_id):
             if not has_investment:
                 flash('You do not have access to this document.', 'danger')
                 return redirect(url_for('properties_list'))
-    
+
     if doc.file_url:
         if doc.file_url.startswith('/objects/'):
             try:
@@ -2729,11 +2741,11 @@ def api_approve_kyc(kyc_id):
     if not kyc:
         logger.warning(f"KYC approval failed - KYC not found: {kyc_id}")
         return jsonify({'error': 'KYC not found'}), 404
-    
+
     kyc.status = KYCStatus.APPROVED
     kyc.reviewed_at = datetime.utcnow()
     kyc.reviewed_by = session['user_id']
-    
+
     notification = Notification(
         user_id=kyc.user_id,
         title='KYC Approved',
@@ -2741,9 +2753,9 @@ def api_approve_kyc(kyc_id):
         notification_type='kyc_status'
     )
     db.session.add(notification)
-    
+
     db.session.commit()
-    
+
     logger.info(f"KYC approved successfully: KYC ID {kyc_id}, User ID: {kyc.user_id}")
     return jsonify({'success': True})
 
@@ -2756,14 +2768,14 @@ def api_reject_kyc(kyc_id):
     if not kyc:
         logger.warning(f"KYC rejection failed - KYC not found: {kyc_id}")
         return jsonify({'error': 'KYC not found'}), 404
-    
+
     data = request.get_json()
-    
+
     kyc.status = KYCStatus.REJECTED
     kyc.reviewed_at = datetime.utcnow()
     kyc.reviewed_by = session['user_id']
     kyc.rejection_reason = data.get('reason')
-    
+
     notification = Notification(
         user_id=kyc.user_id,
         title='KYC Rejected',
@@ -2771,9 +2783,9 @@ def api_reject_kyc(kyc_id):
         notification_type='kyc_status'
     )
     db.session.add(notification)
-    
+
     db.session.commit()
-    
+
     logger.info(f"KYC rejected: KYC ID {kyc_id}, User ID: {kyc.user_id}, Reason: {kyc.rejection_reason}")
     return jsonify({'success': True})
 
@@ -2784,13 +2796,13 @@ def api_esign_send(esign_id):
     esign = db.session.get(ESignatureRequest, esign_id)
     if not esign:
         return jsonify({'error': 'E-Signature request not found'}), 404
-    
+
     if esign.status != ESignatureStatus.DRAFT:
         return jsonify({'error': 'Can only send draft requests'}), 400
-    
+
     esign.status = ESignatureStatus.SENT
     esign.sent_at = datetime.utcnow()
-    
+
     notification = Notification(
         user_id=esign.signer_id,
         title='Document Ready for Signature',
@@ -2799,7 +2811,7 @@ def api_esign_send(esign_id):
     )
     db.session.add(notification)
     db.session.commit()
-    
+
     logger.info(f"E-Signature request {esign_id} sent for signature")
     return jsonify({'success': True})
 
@@ -2810,17 +2822,17 @@ def api_esign_mark_signed(esign_id):
     esign = db.session.get(ESignatureRequest, esign_id)
     if not esign:
         return jsonify({'error': 'E-Signature request not found'}), 404
-    
+
     if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
         return jsonify({'error': 'Can only mark sent/viewed requests as signed'}), 400
-    
+
     esign.status = ESignatureStatus.SIGNED
     esign.signed_at = datetime.utcnow()
-    
+
     if esign.investment:
         esign.investment.status = InvestmentStatus.CONTRACT_SIGNED
         esign.investment.contract_signed_at = datetime.utcnow()
-    
+
     notification = Notification(
         user_id=esign.signer_id,
         title='Document Signed',
@@ -2829,7 +2841,7 @@ def api_esign_mark_signed(esign_id):
     )
     db.session.add(notification)
     db.session.commit()
-    
+
     logger.info(f"E-Signature request {esign_id} marked as signed")
     return jsonify({'success': True})
 
@@ -2840,13 +2852,13 @@ def api_esign_remind(esign_id):
     esign = db.session.get(ESignatureRequest, esign_id)
     if not esign:
         return jsonify({'error': 'E-Signature request not found'}), 404
-    
+
     if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
         return jsonify({'error': 'Can only send reminders for pending requests'}), 400
-    
+
     esign.reminder_count = (esign.reminder_count or 0) + 1
     esign.last_reminder_at = datetime.utcnow()
-    
+
     notification = Notification(
         user_id=esign.signer_id,
         title='Signature Reminder',
@@ -2855,7 +2867,7 @@ def api_esign_remind(esign_id):
     )
     db.session.add(notification)
     db.session.commit()
-    
+
     logger.info(f"Reminder sent for E-Signature request {esign_id}")
     return jsonify({'success': True, 'reminder_count': esign.reminder_count})
 
@@ -2878,9 +2890,9 @@ def admin_user_kyc(user_id):
     if not user:
         flash('User not found.', 'danger')
         return redirect(url_for('user.index_view'))
-    
+
     kyc = user.kyc
-    
+
     if request.method == 'POST':
         action = request.form.get('action')
         if action == 'approve' and kyc:
@@ -2888,7 +2900,7 @@ def admin_user_kyc(user_id):
             kyc.reviewed_at = datetime.utcnow()
             kyc.reviewed_by = session.get('user_id')
             db.session.commit()
-            
+
             notification = Notification(
                 user_id=user.id,
                 title='KYC Approved',
@@ -2897,7 +2909,7 @@ def admin_user_kyc(user_id):
             )
             db.session.add(notification)
             db.session.commit()
-            
+
             flash('KYC application approved successfully.', 'success')
             logger.info(f"Admin approved KYC for user {user_id}")
         elif action == 'reject' and kyc:
@@ -2907,7 +2919,7 @@ def admin_user_kyc(user_id):
             kyc.reviewed_by = session.get('user_id')
             kyc.rejection_reason = rejection_reason
             db.session.commit()
-            
+
             notification = Notification(
                 user_id=user.id,
                 title='KYC Rejected',
@@ -2916,11 +2928,11 @@ def admin_user_kyc(user_id):
             )
             db.session.add(notification)
             db.session.commit()
-            
+
             flash('KYC application rejected.', 'warning')
             logger.info(f"Admin rejected KYC for user {user_id}: {rejection_reason}")
         return redirect(url_for('admin_user_kyc', user_id=user_id))
-    
+
     logger.info(f"Admin viewed KYC for user {user_id}")
     return render_template('admin/user_kyc.html', user=user, kyc=kyc, admin_base_template='admin/base.html')
 
@@ -2932,7 +2944,7 @@ def admin_user_investments(user_id):
     if not user:
         flash('User not found.', 'danger')
         return redirect(url_for('user.index_view'))
-    
+
     investments = Investment.query.filter_by(investor_id=user_id).order_by(Investment.created_at.desc()).all()
     logger.info(f"Admin viewed investments for user {user_id}")
     return render_template('admin/user_investments.html', user=user, investments=investments, admin_base_template='admin/base.html')
@@ -2945,21 +2957,21 @@ def admin_user_documents(user_id):
     if not user:
         flash('User not found.', 'danger')
         return redirect(url_for('user.index_view'))
-    
+
     if request.method == 'POST':
         action = request.form.get('action')
-        
+
         if action == 'upload':
             files = request.files.getlist('files')
             upload_folder = os.path.join('static', 'uploads', 'user_documents', str(user_id))
             os.makedirs(upload_folder, exist_ok=True)
-            
+
             for file in files:
                 if file and file.filename:
                     filename = secure_filename(file.filename)
                     file_path = os.path.join(upload_folder, filename)
                     file.save(file_path)
-                    
+
                     doc = Document(
                         user_id=user_id,
                         name=filename,
@@ -2968,11 +2980,11 @@ def admin_user_documents(user_id):
                         file_type=filename.split('.')[-1] if '.' in filename else 'unknown'
                     )
                     db.session.add(doc)
-            
+
             db.session.commit()
             flash('Documents uploaded successfully.', 'success')
             logger.info(f"Admin uploaded documents for user {user_id}")
-        
+
         elif action == 'delete':
             doc_id = request.form.get('document_id')
             doc = db.session.get(Document, doc_id)
@@ -2981,9 +2993,9 @@ def admin_user_documents(user_id):
                 db.session.commit()
                 flash('Document deleted successfully.', 'success')
                 logger.info(f"Admin deleted document {doc_id} for user {user_id}")
-        
+
         return redirect(url_for('admin_user_documents', user_id=user_id))
-    
+
     documents = Document.query.filter_by(user_id=user_id).order_by(Document.created_at.desc()).all()
     logger.info(f"Admin viewed documents for user {user_id}")
     return render_template('admin/user_documents.html', user=user, documents=documents, admin_base_template='admin/base.html')
@@ -2996,18 +3008,18 @@ def admin_user_wallet(user_id):
     if not user:
         flash('User not found.', 'danger')
         return redirect(url_for('user.index_view'))
-    
+
     wallet = user.wallet
     transactions = []
     if wallet:
         transactions = WalletTransaction.query.filter_by(wallet_id=wallet.id).order_by(WalletTransaction.created_at.desc()).all()
-    
+
     distributions = []
     shareholders = Shareholder.query.filter_by(investor_id=user_id).all()
     for sh in shareholders:
         payouts = DistributionPayout.query.filter_by(shareholder_id=sh.id).all()
         distributions.extend(payouts)
-    
+
     logger.info(f"Admin viewed wallet for user {user_id}")
     return render_template('admin/user_wallet.html', user=user, wallet=wallet, transactions=transactions, distributions=distributions, admin_base_template='admin/base.html')
 
@@ -3019,11 +3031,11 @@ def admin_user_payments(user_id):
     if not user:
         flash('User not found.', 'danger')
         return redirect(url_for('user.index_view'))
-    
+
     investments = Investment.query.filter_by(investor_id=user_id).all()
     investment_ids = [inv.id for inv in investments]
     payments = Payment.query.filter(Payment.investment_id.in_(investment_ids)).order_by(Payment.created_at.desc()).all()
-    
+
     logger.info(f"Admin viewed payments for user {user_id}")
     return render_template('admin/user_payments.html', user=user, payments=payments, admin_base_template='admin/base.html')
 
@@ -3035,10 +3047,10 @@ def admin_user_contracts(user_id):
     if not user:
         flash('User not found.', 'danger')
         return redirect(url_for('user.index_view'))
-    
+
     esign_requests = ESignatureRequest.query.filter_by(user_id=user_id).order_by(ESignatureRequest.created_at.desc()).all()
     contracts = Document.query.filter_by(user_id=user_id, document_type=DocumentType.CONTRACT).order_by(Document.created_at.desc()).all()
-    
+
     logger.info(f"Admin viewed contracts for user {user_id}")
     return render_template('admin/user_contracts.html', user=user, esign_requests=esign_requests, contracts=contracts, admin_base_template='admin/base.html')
 
@@ -3051,7 +3063,7 @@ def admin_property_detail(property_id):
     if not property_obj:
         flash('Property not found.', 'danger')
         return redirect(url_for('property.index_view'))
-    
+
     logger.info(f"Admin viewed property detail {property_id}")
     return render_template('admin/property_detail.html', property=property_obj, admin_base_template='admin/base.html')
 
@@ -3063,13 +3075,13 @@ def admin_property_funding(property_id):
     if not property_obj:
         flash('Property not found.', 'danger')
         return redirect(url_for('property.index_view'))
-    
+
     investments = Investment.query.filter_by(property_id=property_id).order_by(Investment.created_at.desc()).all()
-    
+
     funding_progress = 0
     if property_obj.funding_target and property_obj.funding_target > 0:
         funding_progress = (float(property_obj.current_funding or 0) / float(property_obj.funding_target)) * 100
-    
+
     logger.info(f"Admin viewed funding for property {property_id}")
     return render_template('admin/property_funding.html', property=property_obj, investments=investments, funding_progress=funding_progress, admin_base_template='admin/base.html')
 
@@ -3081,7 +3093,7 @@ def admin_property_documents(property_id):
     if not property_obj:
         flash('Property not found.', 'danger')
         return redirect(url_for('property.index_view'))
-    
+
     documents = PropertyDocument.query.filter_by(property_id=property_id).order_by(PropertyDocument.created_at.desc()).all()
     logger.info(f"Admin viewed documents for property {property_id}")
     return render_template('admin/property_documents.html', property=property_obj, documents=documents, admin_base_template='admin/base.html')
@@ -3094,7 +3106,7 @@ def admin_property_investors(property_id):
     if not property_obj:
         flash('Property not found.', 'danger')
         return redirect(url_for('property.index_view'))
-    
+
     investments = Investment.query.filter_by(property_id=property_id, status=InvestmentStatus.COMPLETED).all()
     investors = []
     for inv in investments:
@@ -3104,7 +3116,7 @@ def admin_property_investors(property_id):
             'tickets': inv.tickets_purchased,
             'amount': inv.amount
         })
-    
+
     logger.info(f"Admin viewed investors for property {property_id}")
     return render_template('admin/property_investors.html', property=property_obj, investors=investors, admin_base_template='admin/base.html')
 
@@ -3117,14 +3129,14 @@ def admin_delete_user(user_id):
     if not user:
         flash('User not found.', 'danger')
         return redirect(url_for('user.index_view'))
-    
+
     if user.investments:
         flash('Cannot delete user with active investments. Please cancel investments first.', 'danger')
         return redirect(url_for('admin_user_profile', user_id=user_id))
-    
+
     try:
         current_user = get_current_user()
-        
+
         old_values = {
             'id': str(user.id),
             'email': user.email,
@@ -3135,7 +3147,7 @@ def admin_delete_user(user_id):
             'created_at': user.created_at.isoformat() if user.created_at else None,
             'deleted_at': datetime.utcnow().isoformat()
         }
-        
+
         audit_log = AuditLog(
             user_id=current_user.id if current_user else None,
             action='DELETE_USER',
@@ -3149,7 +3161,7 @@ def admin_delete_user(user_id):
         db.session.add(audit_log)
         db.session.delete(user)
         db.session.commit()
-        
+
         logger.info(f"Admin deleted user {user_id}, logged to audit")
         flash('User deleted successfully. Record logged to audit trail.', 'success')
     except Exception as e:
@@ -3157,7 +3169,7 @@ def admin_delete_user(user_id):
         logger.error(f"Error deleting user {user_id}: {str(e)}")
         flash(f'Error deleting user: {str(e)}', 'danger')
         return redirect(url_for('admin_user_profile', user_id=user_id))
-    
+
     return redirect(url_for('user.index_view'))
 
 
@@ -3169,14 +3181,14 @@ def admin_delete_investment(investment_id):
     if not investment:
         flash('Investment not found.', 'danger')
         return redirect(url_for('investment.index_view'))
-    
+
     if investment.status == InvestmentStatus.COMPLETED:
         flash('Cannot delete completed investment. Consider refunding instead.', 'danger')
         return redirect(url_for('investment.details_view', id=investment_id))
-    
+
     try:
         current_user = get_current_user()
-        
+
         old_values = {
             'id': str(investment.id),
             'reference_number': investment.reference_number,
@@ -3191,7 +3203,7 @@ def admin_delete_investment(investment_id):
             'created_at': investment.created_at.isoformat() if investment.created_at else None,
             'deleted_at': datetime.utcnow().isoformat()
         }
-        
+
         audit_log = AuditLog(
             user_id=current_user.id if current_user else None,
             action='DELETE_INVESTMENT',
@@ -3205,7 +3217,7 @@ def admin_delete_investment(investment_id):
         db.session.add(audit_log)
         investment.status = InvestmentStatus.CANCELLED
         db.session.commit()
-        
+
         logger.info(f"Admin cancelled/deleted investment {investment_id}, logged to audit")
         flash('Investment cancelled successfully. Record logged to audit trail.', 'success')
     except Exception as e:
@@ -3213,7 +3225,7 @@ def admin_delete_investment(investment_id):
         logger.error(f"Error cancelling investment {investment_id}: {str(e)}")
         flash(f'Error cancelling investment: {str(e)}', 'danger')
         return redirect(url_for('investment.details_view', id=investment_id))
-    
+
     return redirect(url_for('investment.index_view'))
 
 
@@ -3225,10 +3237,10 @@ def admin_investment_action(investment_id):
     if not investment:
         flash('Investment not found.', 'danger')
         return redirect(url_for('investment.index_view'))
-    
+
     action = request.form.get('action')
     current_user = get_current_user()
-    
+
     try:
         if action == 'confirm':
             investment.status = InvestmentStatus.CONTRACT_SIGNED
@@ -3245,11 +3257,11 @@ def admin_investment_action(investment_id):
             db.session.commit()
             flash('Investment confirmed and recorded in ledger.', 'success')
             logger.info(f"Investment {investment_id} confirmed by {current_user.email}")
-            
+
         elif action == 'cancel':
             old_status = investment.status.value
             investment.status = InvestmentStatus.CANCELLED
-            
+
             audit_log = AuditLog(
                 user_id=current_user.id,
                 action='CANCEL_INVESTMENT',
@@ -3264,7 +3276,7 @@ def admin_investment_action(investment_id):
             db.session.commit()
             flash('Investment cancelled and logged.', 'success')
             logger.info(f"Investment {investment_id} cancelled by {current_user.email}")
-            
+
         elif action == 'confirm_payment':
             payment = Payment(
                 investment=investment,
@@ -3274,24 +3286,24 @@ def admin_investment_action(investment_id):
                 processed_at=datetime.utcnow()
             )
             db.session.add(payment)
-            
+
             investment.status = InvestmentStatus.COMPLETED
-            
+
             property_obj = investment.property
             if property_obj:
                 property_obj.current_funding = (property_obj.current_funding or Decimal('0')) + investment.amount
                 property_obj.tickets_sold = (property_obj.tickets_sold or 0) + investment.tickets_purchased
-                
+
                 if property_obj.current_funding >= property_obj.funding_target:
                     property_obj.status = PropertyStatus.FUNDED
                     if property_obj.spv:
                         property_obj.spv.status = SPVStatus.ACTIVE
                     process_spv_share_issuance(property_obj.id)
-            
+
             investor = investment.investor
             if investor and investor.wallet:
                 investor.wallet.total_invested = (investor.wallet.total_invested or Decimal('0')) + investment.amount
-            
+
             create_journal_entry(
                 description=f"Investment payment received - {investment.reference_number}",
                 lines=[
@@ -3305,23 +3317,23 @@ def admin_investment_action(investment_id):
             db.session.commit()
             flash('Payment confirmed and investment completed.', 'success')
             logger.info(f"Investment {investment_id} payment confirmed by {current_user.email}")
-            
+
         elif action == 'send_contract':
             investment.status = InvestmentStatus.CONTRACT_SENT
             db.session.commit()
             flash('Contract status updated to sent.', 'success')
-            
+
         elif action == 'generate_certificate':
             flash('Certificate generation initiated.', 'info')
-            
+
         else:
             flash('Unknown action.', 'warning')
-            
+
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error processing investment action: {str(e)}")
         flash(f'Error: {str(e)}', 'danger')
-    
+
     return redirect(url_for('investment.details_view', id=investment_id))
 
 
@@ -3334,11 +3346,11 @@ def admin_esign_detail(esign_id):
     except (ValueError, TypeError):
         flash('Invalid e-signature request.', 'danger')
         return redirect(url_for('esignaturerequest.index_view'))
-    
+
     if not esign:
         flash('E-signature request not found.', 'danger')
         return redirect(url_for('esignaturerequest.index_view'))
-    
+
     return render_template('admin/esign_detail.html', esign=esign, admin_base_template='admin/base.html')
 
 
@@ -3351,14 +3363,14 @@ def admin_esign_action(esign_id):
     except (ValueError, TypeError):
         flash('Invalid e-signature request.', 'danger')
         return redirect(url_for('esignaturerequest.index_view'))
-    
+
     if not esign:
         flash('E-signature request not found.', 'danger')
         return redirect(url_for('esignaturerequest.index_view'))
-    
+
     action = request.form.get('action')
     current_user = get_current_user()
-    
+
     try:
         if action == 'confirm':
             esign.status = ESignatureStatus.SIGNED
@@ -3372,35 +3384,35 @@ def admin_esign_action(esign_id):
             db.session.commit()
             flash('E-signature confirmed and marked as signed.', 'success')
             logger.info(f"ESign {esign_id} confirmed by {current_user.email}")
-            
+
         elif action == 'cancel':
             esign.status = ESignatureStatus.CANCELLED
             db.session.commit()
             flash('E-signature request cancelled.', 'success')
             logger.info(f"ESign {esign_id} cancelled by {current_user.email}")
-            
+
         elif action == 'send':
             esign.status = ESignatureStatus.SENT
             esign.sent_at = datetime.utcnow()
             db.session.commit()
             flash('E-signature request marked as sent.', 'success')
             logger.info(f"ESign {esign_id} sent by {current_user.email}")
-            
+
         elif action == 'reminder':
             esign.reminder_count = (esign.reminder_count or 0) + 1
             esign.last_reminder_at = datetime.utcnow()
             db.session.commit()
             flash('Reminder sent successfully.', 'success')
             logger.info(f"ESign {esign_id} reminder sent by {current_user.email}")
-            
+
         else:
             flash('Unknown action.', 'warning')
-            
+
     except Exception as e:
         db.session.rollback()
         logger.error(f"Error processing esign action: {str(e)}")
         flash(f'Error: {str(e)}', 'danger')
-    
+
     return redirect(url_for('admin_esign_detail', esign_id=esign_id))
 
 
@@ -3411,7 +3423,7 @@ def admin_deleted_items():
     deleted_items = AuditLog.query.filter(
         AuditLog.action.in_(['DELETE_USER', 'DELETE_INVESTMENT', 'DELETE_PROPERTY', 'DELETE_DOCUMENT'])
     ).order_by(AuditLog.created_at.desc()).all()
-    
+
     return render_template('admin/deleted_items.html', deleted_items=deleted_items, admin_base_template='admin/base.html')
 
 
@@ -3420,25 +3432,25 @@ def admin_deleted_items():
 def create_stripe_checkout():
     data = request.get_json()
     investment_id = data.get('investment_id')
-    
+
     investment = db.session.get(Investment, investment_id)
     if not investment:
         return jsonify({'error': 'Investment not found'}), 404
-    
+
     user = get_current_user()
     if str(investment.investor_id) != str(user.id):
         return jsonify({'error': 'Unauthorized'}), 403
-    
+
     try:
         import stripe
         stripe.api_key = os.environ.get('STRIPE_SECRET_KEY')
-        
+
         if not stripe.api_key:
             return jsonify({'error': 'Stripe not configured'}), 500
-        
+
         domain = os.environ.get('REPLIT_DEV_DOMAIN', 'localhost:5000')
         protocol = 'https' if 'replit' in domain else 'http'
-        
+
         checkout_session = stripe.checkout.Session.create(
             payment_method_types=['card'],
             line_items=[{
@@ -3459,7 +3471,7 @@ def create_stripe_checkout():
                 'investment_id': str(investment.id),
             },
         )
-        
+
         payment = Payment(
             investment=investment,
             stripe_checkout_session_id=checkout_session.id,
@@ -3469,9 +3481,9 @@ def create_stripe_checkout():
         )
         db.session.add(payment)
         db.session.commit()
-        
+
         return jsonify({'checkout_url': checkout_session.url})
-    
+
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
@@ -3483,7 +3495,7 @@ def payment_success(investment_id):
     if not investment:
         flash('Investment not found.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     return render_template('payment_success.html', investment=investment)
 
 
@@ -3491,46 +3503,46 @@ def payment_success(investment_id):
 def stripe_webhook():
     payload = request.data
     sig_header = request.headers.get('Stripe-Signature')
-    
+
     try:
         import stripe
         stripe.api_key = os.environ.get('STRIPE_SECRET_KEY')
         webhook_secret = os.environ.get('STRIPE_WEBHOOK_SECRET')
-        
+
         if webhook_secret:
             event = stripe.Webhook.construct_event(
                 payload, sig_header, webhook_secret
             )
         else:
             event = json.loads(payload)
-        
+
         if event['type'] == 'checkout.session.completed':
             session_data = event['data']['object']
             investment_id = session_data.get('metadata', {}).get('investment_id')
-            
+
             if investment_id:
                 investment = db.session.get(Investment, investment_id)
                 if investment:
                     payment = Payment.query.filter_by(
                         stripe_checkout_session_id=session_data['id']
                     ).first()
-                    
+
                     if payment:
                         payment.status = PaymentStatus.COMPLETED
                         payment.stripe_payment_intent_id = session_data.get('payment_intent')
                         payment.processed_at = datetime.utcnow()
-                    
+
                     investment.status = InvestmentStatus.COMPLETED
-                    
+
                     property = investment.property
                     property.current_funding = (property.current_funding or Decimal('0')) + investment.amount
                     property.tickets_sold = (property.tickets_sold or 0) + investment.tickets_purchased
-                    
+
                     if property.current_funding >= property.funding_target:
                         property.status = PropertyStatus.FUNDED
                         if property.spv:
                             property.spv.status = SPVStatus.ACTIVE
-                    
+
                     create_journal_entry(
                         description=f"Investment received - {investment.reference_number}",
                         lines=[
@@ -3541,28 +3553,28 @@ def stripe_webhook():
                         reference_type='investment',
                         reference_id=investment.id
                     )
-                    
+
                     db.session.commit()
-        
+
         elif event['type'] == 'payment_intent.payment_failed':
             payment_intent = event['data']['object']
             investment_id = payment_intent.get('metadata', {}).get('investment_id')
-            
+
             if investment_id:
                 investment = db.session.get(Investment, investment_id)
                 if investment:
                     payment = Payment.query.filter_by(
                         stripe_payment_intent_id=payment_intent['id']
                     ).first()
-                    
+
                     if payment:
                         payment.status = PaymentStatus.FAILED
                         payment.failure_reason = payment_intent.get('last_payment_error', {}).get('message')
-                    
+
                     db.session.commit()
-        
+
         return jsonify({'received': True})
-    
+
     except Exception as e:
         return jsonify({'error': str(e)}), 400
 
@@ -3576,7 +3588,7 @@ def create_journal_entry(description, lines, reference_type=None, reference_id=N
     )
     db.session.add(entry)
     db.session.flush()
-    
+
     for line_data in lines:
         line = JournalLine(
             journal_entry=entry,
@@ -3585,7 +3597,7 @@ def create_journal_entry(description, lines, reference_type=None, reference_id=N
             is_debit=line_data['is_debit']
         )
         db.session.add(line)
-    
+
     return entry
 
 
@@ -3621,7 +3633,7 @@ def create_investment_journal_entries(investment):
     logger.info(f"Creating journal entries for investment: {investment.id}")
     platform_fee = investment.platform_fee or Decimal('0')
     net_amount = investment.amount - platform_fee
-    
+
     entry = create_journal_entry(
         description=f"Investment {investment.reference_number} - {investment.property.title if investment.property else 'N/A'}",
         lines=[
@@ -3640,7 +3652,7 @@ def create_payment_journal_entries(payment):
     """Create journal entries for payment events"""
     logger.info(f"Creating journal entries for payment: {payment.id}")
     amount = payment.amount
-    
+
     entry = create_journal_entry(
         description=f"Payment received for investment {payment.investment.reference_number if payment.investment else 'N/A'}",
         lines=[
@@ -3660,7 +3672,7 @@ def calculate_waterfall_distribution(total_profit, irr_achieved):
     Returns dict with investor_share, pact_share, and tier_name.
     """
     tiers = PerformanceWaterfall.query.filter_by(is_active=True).order_by(PerformanceWaterfall.tier_order).all()
-    
+
     if not tiers:
         return {
             'investor_share': total_profit * Decimal('0.80'),
@@ -3669,15 +3681,15 @@ def calculate_waterfall_distribution(total_profit, irr_achieved):
             'investor_pct': Decimal('80'),
             'pact_pct': Decimal('20')
         }
-    
+
     for tier in tiers:
         irr_min = tier.irr_min or Decimal('-999')
         irr_max = tier.irr_max or Decimal('999')
-        
+
         if irr_min <= irr_achieved <= irr_max:
             investor_pct = tier.investor_share / Decimal('100')
             pact_pct = tier.pact_share / Decimal('100')
-            
+
             return {
                 'investor_share': total_profit * investor_pct,
                 'pact_share': total_profit * pact_pct,
@@ -3685,7 +3697,7 @@ def calculate_waterfall_distribution(total_profit, irr_achieved):
                 'investor_pct': tier.investor_share,
                 'pact_pct': tier.pact_share
             }
-    
+
     last_tier = tiers[-1]
     investor_pct = last_tier.investor_share / Decimal('100')
     pact_pct = last_tier.pact_share / Decimal('100')
@@ -3703,7 +3715,7 @@ def create_distribution_journal_entries(distribution, distribution_fee):
     logger.info(f"Creating journal entries for distribution: {distribution.id}")
     gross_amount = distribution.total_amount
     net_amount = gross_amount - distribution_fee
-    
+
     entry = create_journal_entry(
         description=f"Distribution {distribution.distribution_type.value} - {distribution.spv.name if distribution.spv else 'N/A'}",
         lines=[
@@ -3758,13 +3770,13 @@ def init_performance_waterfall():
             'description': 'High performance tier with 70/30 split above 18% IRR'
         }
     ]
-    
+
     for tier_data in tiers:
         existing = PerformanceWaterfall.query.filter_by(tier_name=tier_data['tier_name']).first()
         if not existing:
             tier = PerformanceWaterfall(**tier_data)
             db.session.add(tier)
-    
+
     db.session.commit()
     logger.info("Performance waterfall tiers initialized")
 
@@ -3773,26 +3785,26 @@ def process_spv_share_issuance(property_id):
     property = db.session.get(Property, property_id)
     if not property or not property.spv:
         return
-    
+
     spv = property.spv
     investments = Investment.query.filter_by(
         property_id=property_id,
         status=InvestmentStatus.COMPLETED
     ).all()
-    
+
     total_investment = sum(i.amount for i in investments)
-    
+
     for investment in investments:
         existing = Shareholder.query.filter_by(
             spv_id=spv.id,
             investment_id=investment.id
         ).first()
-        
+
         if existing:
             continue
-        
+
         share_percentage = (investment.amount / total_investment) * 100 if total_investment > 0 else 0
-        
+
         shareholder = Shareholder(
             spv=spv,
             investor_id=investment.investor_id,
@@ -3818,13 +3830,13 @@ def init_chart_of_accounts():
         {'account_code': '4200', 'account_name': 'Distribution Fee Revenue', 'account_type': 'Revenue'},
         {'account_code': '4300', 'account_name': 'Sales Commission Revenue', 'account_type': 'Revenue'},
     ]
-    
+
     for acc in accounts:
         existing = Account.query.filter_by(account_code=acc['account_code']).first()
         if not existing:
             account = Account(**acc)
             db.session.add(account)
-    
+
     db.session.commit()
 
 
@@ -3834,20 +3846,20 @@ def init_fee_config():
         {'fee_type': 'distribution_fee', 'rate': Decimal('0.10'), 'is_percentage': True, 'effective_date': date.today(), 'description': 'Fee on distributions'},
         {'fee_type': 'sales_commission', 'rate': Decimal('0.05'), 'is_percentage': True, 'effective_date': date.today(), 'description': 'Commission on property sales'},
     ]
-    
+
     for fee in fees:
         existing = FeesConfig.query.filter_by(fee_type=fee['fee_type']).first()
         if not existing:
             config = FeesConfig(**fee)
             db.session.add(config)
-    
+
     db.session.commit()
 
 
 def create_default_admin():
     admin_email = os.environ.get('ADMIN_EMAIL', 'admin@pact.com')
     admin_password = os.environ.get('ADMIN_PASSWORD', 'admin123456')
-    
+
     existing = User.query.filter_by(email=admin_email).first()
     if not existing:
         admin_user = User(
@@ -3860,16 +3872,16 @@ def create_default_admin():
             email_verified=True
         )
         db.session.add(admin_user)
-        
+
         wallet = Wallet(user=admin_user)
         db.session.add(wallet)
-        
+
         kyc = KYC(user=admin_user, status=KYCStatus.APPROVED)
         db.session.add(kyc)
-        
+
         db.session.commit()
         print(f"Default admin created: {admin_email}")
-    
+
     create_sample_properties()
 
 
@@ -3923,11 +3935,11 @@ def create_sample_properties():
                 'featured_image_url': 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=800',
             },
         ]
-        
+
         for prop_data in sample_properties:
             prop = Property(**prop_data)
             db.session.add(prop)
-            
+
             spv = SPV(
                 name=f"SPV - {prop_data['title']}",
                 property=prop,
@@ -3936,7 +3948,7 @@ def create_sample_properties():
                 share_price=prop_data['ticket_price']
             )
             db.session.add(spv)
-        
+
         db.session.commit()
         logger.info("Sample properties created for production")
 
@@ -4211,7 +4223,7 @@ def get_homepage_template():
                 </div>
             </div>
         </nav>
-        
+
         <section class="py-5 text-white" style="background: linear-gradient(135deg, #1a365d 0%, #2c5282 100%); min-height: 70vh; display: flex; align-items: center;">
             <div class="container">
                 <div class="row align-items-center">
@@ -4254,7 +4266,7 @@ def get_homepage_template():
                 </div>
             </div>
         </section>
-        
+
         <section class="py-5">
             <div class="container">
                 <div class="text-center mb-5">
@@ -4301,7 +4313,7 @@ def get_homepage_template():
                 </div>
             </div>
         </section>
-        
+
         <section class="bg-light py-5">
             <div class="container">
                 <div class="text-center mb-5">
@@ -4340,7 +4352,7 @@ def get_homepage_template():
                 </div>
             </div>
         </section>
-        
+
         <footer class="py-5" style="background: #1a365d; color: white;">
             <div class="container">
                 <div class="row">
@@ -4385,11 +4397,11 @@ def api_create_page():
     title = data.get('title', 'New Page')
     slug = data.get('slug') or generate_slug(title)
     page_type = data.get('page_type', 'blank')
-    
+
     existing = Page.query.filter_by(slug=slug).first()
     if existing:
         return jsonify({'error': 'A page with this slug already exists'}), 400
-    
+
     user = get_current_user()
     page = Page(
         title=title,
@@ -4400,7 +4412,7 @@ def api_create_page():
     )
     db.session.add(page)
     db.session.commit()
-    
+
     return jsonify({'success': True, 'id': page.id, 'slug': page.slug})
 
 
@@ -4411,13 +4423,13 @@ def api_delete_page(page_id):
     page = db.session.get(Page, page_id)
     if not page:
         return jsonify({'error': 'Page not found'}), 404
-    
+
     if page.slug == 'homepage':
         return jsonify({'error': 'Cannot delete the homepage'}), 400
-    
+
     db.session.delete(page)
     db.session.commit()
-    
+
     return jsonify({'success': True})
 
 
@@ -4428,14 +4440,14 @@ def api_duplicate_page(page_id):
     page = db.session.get(Page, page_id)
     if not page:
         return jsonify({'error': 'Page not found'}), 404
-    
+
     base_slug = page.slug + '-copy'
     slug = base_slug
     counter = 1
     while Page.query.filter_by(slug=slug).first():
         slug = f"{base_slug}-{counter}"
         counter += 1
-    
+
     user = get_current_user()
     new_page = Page(
         title=f"{page.title} (Copy)",
@@ -4447,7 +4459,7 @@ def api_duplicate_page(page_id):
     )
     db.session.add(new_page)
     db.session.commit()
-    
+
     return jsonify({'success': True, 'id': new_page.id, 'slug': new_page.slug})
 
 
@@ -4458,11 +4470,11 @@ def api_load_page(page_id):
     page = db.session.get(Page, page_id)
     if not page:
         return jsonify({'html': '', 'css': '', 'javascript': ''}), 200
-    
+
     data = page.project_json or {}
     if not isinstance(data, dict):
         data = {}
-    
+
     return jsonify({
         'html': data.get('html', ''),
         'css': data.get('css', ''),
@@ -4477,12 +4489,12 @@ def api_save_page(page_id):
     page = db.session.get(Page, page_id)
     if not page:
         return jsonify({'error': 'Page not found'}), 404
-    
+
     data = request.get_json()
     page.project_json = data
     page.updated_at = datetime.utcnow()
     db.session.commit()
-    
+
     return jsonify({'success': True})
 
 
@@ -4493,10 +4505,10 @@ def api_publish_page(page_id):
     page = db.session.get(Page, page_id)
     if not page:
         return jsonify({'error': 'Page not found'}), 404
-    
+
     page.is_published = True
     db.session.commit()
-    
+
     return jsonify({'success': True, 'published': True})
 
 
@@ -4507,10 +4519,10 @@ def api_unpublish_page(page_id):
     page = db.session.get(Page, page_id)
     if not page:
         return jsonify({'error': 'Page not found'}), 404
-    
+
     page.is_published = False
     db.session.commit()
-    
+
     return jsonify({'success': True, 'published': False})
 
 
@@ -4520,23 +4532,23 @@ def api_upload_asset():
     """Upload an image or file for use in pages"""
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided'}), 400
-    
+
     file = request.files['file']
     if file.filename == '':
         return jsonify({'error': 'No file selected'}), 400
-    
+
     if file:
         filename = secure_filename(file.filename)
         unique_filename = f"{secrets.token_hex(8)}_{filename}"
         file_path = os.path.join(app.config['UPLOAD_FOLDER'], unique_filename)
         file.save(file_path)
-        
+
         url = url_for('serve_upload', filename=unique_filename, _external=True)
         return jsonify({
             'src': url,
             'data': {'url': url, 'filename': filename}
         })
-    
+
     return jsonify({'error': 'Upload failed'}), 500
 
 
@@ -4552,9 +4564,9 @@ def api_submit_form(page_id):
     page = db.session.get(Page, page_id)
     if not page:
         return jsonify({'error': 'Page not found'}), 404
-    
+
     data = request.get_json() or request.form.to_dict()
-    
+
     submission = FormSubmission(
         page_id=page_id,
         form_name=data.get('_form_name', 'Contact Form'),
@@ -4564,7 +4576,7 @@ def api_submit_form(page_id):
     )
     db.session.add(submission)
     db.session.commit()
-    
+
     return jsonify({'success': True, 'message': 'Form submitted successfully'})
 
 
@@ -4583,7 +4595,7 @@ def api_get_site_settings():
 def api_save_site_settings():
     """Save site settings"""
     data = request.get_json()
-    
+
     for key, value in data.items():
         setting = SiteSettings.query.filter_by(key=key).first()
         if setting:
@@ -4591,7 +4603,7 @@ def api_save_site_settings():
         else:
             setting = SiteSettings(key=key, value=value)
             db.session.add(setting)
-    
+
     db.session.commit()
     return jsonify({'success': True})
 
@@ -4625,12 +4637,12 @@ def view_public_page(slug):
     page = Page.query.filter_by(slug=slug, is_published=True).first()
     if not page:
         abort(404)
-    
+
     project = page.project_json or {}
     html_content = project.get('html', '')
     css_content = project.get('css', '')
     js_content = project.get('javascript', '')
-    
+
     return render_template('public_page.html', 
                           page=page, 
                           html_content=html_content,
@@ -4647,37 +4659,37 @@ def api_upload_file_attachment():
     """Upload a file and create a FileAttachment record"""
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided'}), 400
-    
+
     file = request.files['file']
     if file.filename == '':
         return jsonify({'error': 'No file selected'}), 400
-    
+
     attachment_type = request.form.get('attachment_type', 'general')
     entity_type = request.form.get('entity_type')
     entity_id = request.form.get('entity_id')
     description = request.form.get('description', '')
-    
+
     if file:
         original_filename = file.filename
         filename = secure_filename(original_filename)
         unique_filename = f"{secrets.token_hex(8)}_{filename}"
         file_path = os.path.join(app.config.get('UPLOAD_FOLDER', 'static/uploads'), unique_filename)
-        
+
         os.makedirs(os.path.dirname(file_path) if os.path.dirname(file_path) else 'static/uploads', exist_ok=True)
         file.save(file_path)
-        
+
         file_size = os.path.getsize(file_path)
         mime_type = file.content_type or 'application/octet-stream'
-        
+
         file_url = url_for('serve_upload', filename=unique_filename, _external=True)
-        
+
         try:
             att_type = FileAttachmentType(attachment_type)
         except ValueError:
             att_type = FileAttachmentType.GENERAL
-        
+
         current_user = get_current_user()
-        
+
         attachment = FileAttachment(
             original_filename=original_filename,
             stored_filename=unique_filename,
@@ -4692,7 +4704,7 @@ def api_upload_file_attachment():
         )
         db.session.add(attachment)
         db.session.commit()
-        
+
         return jsonify({
             'success': True,
             'attachment': {
@@ -4703,7 +4715,7 @@ def api_upload_file_attachment():
                 'type': attachment.attachment_type.value
             }
         })
-    
+
     return jsonify({'error': 'Upload failed'}), 500
 
 
@@ -4714,18 +4726,18 @@ def api_list_file_attachments():
     entity_type = request.args.get('entity_type')
     entity_id = request.args.get('entity_id')
     attachment_type = request.args.get('attachment_type')
-    
+
     query = FileAttachment.query
-    
+
     if entity_type:
         query = query.filter(FileAttachment.entity_type == entity_type)
     if entity_id:
         query = query.filter(FileAttachment.entity_id == uuid.UUID(entity_id))
     if attachment_type:
         query = query.filter(FileAttachment.attachment_type == FileAttachmentType(attachment_type))
-    
+
     attachments = query.order_by(FileAttachment.created_at.desc()).limit(100).all()
-    
+
     return jsonify([{
         'id': str(a.id),
         'filename': a.original_filename,
@@ -4744,15 +4756,15 @@ def api_delete_file_attachment(attachment_id):
     attachment = db.session.get(FileAttachment, uuid.UUID(attachment_id))
     if not attachment:
         return jsonify({'error': 'Attachment not found'}), 404
-    
+
     if attachment.stored_filename:
         file_path = os.path.join(app.config.get('UPLOAD_FOLDER', 'static/uploads'), attachment.stored_filename)
         if os.path.exists(file_path):
             os.remove(file_path)
-    
+
     db.session.delete(attachment)
     db.session.commit()
-    
+
     return jsonify({'success': True})
 
 
@@ -4776,126 +4788,163 @@ def allowed_file(filename, file_type='image'):
 def validate_property_media_for_publish(property_id):
     """Validate that property has all required media uploaded via admin"""
     errors = []
-    
+
     if not property_id:
         errors.append("Property ID is required for publishing")
         return errors
-    
+
     property_obj = db.session.get(Property, property_id)
     if not property_obj:
         errors.append("Property not found")
         return errors
-    
+
     featured_image = PropertyMedia.query.filter_by(
         property_id=property_id,
         media_type=PropertyMediaType.FEATURED_IMAGE,
         is_active=True,
         uploaded_via_admin=True
     ).first()
-    
+
     if not featured_image:
         errors.append("Featured image must be uploaded via admin")
     elif featured_image.property_id != property_id:
         errors.append("Featured image is not associated with this property")
     elif featured_image.original_property_id is not None and featured_image.original_property_id != property_id:
         errors.append("Featured image was originally uploaded for a different property - media from other projects cannot be used")
-    
+
     gallery_images = PropertyMedia.query.filter_by(
         property_id=property_id,
         media_type=PropertyMediaType.GALLERY_IMAGE,
         is_active=True,
         uploaded_via_admin=True
     ).all()
-    
+
     if len(gallery_images) < 1:
         errors.append("At least one gallery image must be uploaded via admin")
-    
+
     for img in gallery_images:
         if img.property_id != property_id:
             errors.append(f"Gallery image {img.id} is not properly associated with this property")
         elif img.original_property_id is not None and img.original_property_id != property_id:
             errors.append(f"Gallery image was originally uploaded for a different property - media from other projects cannot be used")
-    
+
     all_media = PropertyMedia.query.filter_by(
         property_id=property_id,
         is_active=True
     ).all()
-    
+
     for media in all_media:
         if media.property_id is None:
             errors.append(f"Media {media.id} has NULL property_id - integrity error detected")
         if media.original_property_id is not None and media.original_property_id != property_id:
             errors.append(f"Media {media.original_filename} was not uploaded for this property")
-    
+
     return errors
 
 
 @app.route('/api/properties/<property_id>/media/upload', methods=['POST'])
 @admin_required
 def api_upload_property_media(property_id):
-    """Upload media file for a property (featured image, gallery, or document)"""
     if not property_id or property_id == 'None':
         return jsonify({'error': 'Invalid property ID. Save property as draft first.'}), 400
-    
+
     try:
         property_uuid = uuid.UUID(property_id)
     except ValueError:
         return jsonify({'error': 'Invalid property ID format'}), 400
-    
+
     property_obj = db.session.get(Property, property_uuid)
     if not property_obj:
         return jsonify({'error': 'Property not found'}), 404
-    
+
     if 'file' not in request.files:
         return jsonify({'error': 'No file provided'}), 400
-    
+
     file = request.files['file']
     if file.filename == '':
         return jsonify({'error': 'No file selected'}), 400
-    
+
     media_type_str = request.form.get('media_type', 'gallery_image')
-    
+
     try:
         media_type = PropertyMediaType(media_type_str)
     except ValueError:
         return jsonify({'error': f'Invalid media type: {media_type_str}'}), 400
-    
-    file_type = 'image' if media_type in [PropertyMediaType.FEATURED_IMAGE, PropertyMediaType.GALLERY_IMAGE] else 'document'
-    
+
+    file_type = (
+        'image'
+        if media_type in [PropertyMediaType.FEATURED_IMAGE, PropertyMediaType.GALLERY_IMAGE]
+        else 'document'
+    )
+
     if not allowed_file(file.filename, file_type):
-        allowed_exts = ALLOWED_IMAGE_EXTENSIONS if file_type == 'image' else ALLOWED_DOCUMENT_EXTENSIONS
+        allowed_exts = (
+            ALLOWED_IMAGE_EXTENSIONS
+            if file_type == 'image'
+            else ALLOWED_DOCUMENT_EXTENSIONS
+        )
         return jsonify({'error': f'File type not allowed. Allowed types: {", ".join(allowed_exts)}'}), 400
-    
+
     original_filename = file.filename
     filename = secure_filename(original_filename)
     unique_filename = f"property_{property_id}_{secrets.token_hex(8)}_{filename}"
-    
+
     upload_folder = os.path.join('static', 'uploads', 'properties', str(property_id))
     os.makedirs(upload_folder, exist_ok=True)
-    
+
     file_path = os.path.join(upload_folder, unique_filename)
     file.save(file_path)
-    
+
     file_size = os.path.getsize(file_path)
     if file_size > MAX_FILE_SIZE:
         os.remove(file_path)
-        return jsonify({'error': f'File too large. Maximum size is {MAX_FILE_SIZE // (1024*1024)}MB'}), 400
-    
+        return jsonify({'error': 'File too large'}), 400
+
     mime_type = file.content_type or 'application/octet-stream'
-    file_url = url_for('serve_property_media', property_id=property_id, filename=unique_filename, _external=True)
-    
+    file_url = url_for(
+        'serve_property_media',
+        property_id=property_id,
+        filename=unique_filename,
+        _external=True
+    )
+
+    # ===== تحديث properties =====
     if media_type == PropertyMediaType.FEATURED_IMAGE:
-        PropertyMedia.query.filter_by(
-            property_id=property_uuid,
-            media_type=PropertyMediaType.FEATURED_IMAGE
-        ).update({'is_active': False})
-    
+        property_obj.featured_image_url = file_url
+
+    elif media_type == PropertyMediaType.GALLERY_IMAGE:
+        gallery = property_obj.gallery_images or []
+        if isinstance(gallery, str):
+            try:
+                gallery = json.loads(gallery)
+            except:
+                gallery = []
+        gallery.append(file_url)
+        property_obj.gallery_images = gallery
+
+    elif media_type == PropertyMediaType.DOCUMENT:
+        docs = property_obj.documents_list or []
+        if isinstance(docs, str):
+            try:
+                docs = json.loads(docs)
+            except:
+                docs = []
+        docs.append({
+            "url": file_url,
+            "filename": original_filename,
+            "mime_type": mime_type,
+            "size": file_size,
+            "uploaded_at": datetime.utcnow().isoformat()
+        })
+        property_obj.documents_list = docs
+
+    # ===== PropertyMedia =====
     current_user = get_current_user()
     display_order = PropertyMedia.query.filter_by(
         property_id=property_uuid,
         media_type=media_type
     ).count()
-    
+
     media = PropertyMedia(
         property_id=property_uuid,
         original_property_id=property_uuid,
@@ -4910,22 +4959,10 @@ def api_upload_property_media(property_id):
         uploaded_via_admin=True,
         uploaded_by=current_user.id if current_user else None
     )
+
     db.session.add(media)
-    
-    if media_type == PropertyMediaType.FEATURED_IMAGE:
-        property_obj.featured_image_url = file_url
-    elif media_type == PropertyMediaType.GALLERY_IMAGE:
-        gallery = property_obj.gallery_images or []
-        if isinstance(gallery, str):
-            try:
-                gallery = json.loads(gallery)
-            except:
-                gallery = []
-        gallery.append(file_url)
-        property_obj.gallery_images = gallery
-    
     db.session.commit()
-    
+
     return jsonify({
         'success': True,
         'media': {
@@ -4939,6 +4976,7 @@ def api_upload_property_media(property_id):
     })
 
 
+
 @app.route('/api/properties/<property_id>/media', methods=['GET'])
 @admin_required
 def api_list_property_media(property_id):
@@ -4946,23 +4984,23 @@ def api_list_property_media(property_id):
     property_obj = db.session.get(Property, uuid.UUID(property_id))
     if not property_obj:
         return jsonify({'error': 'Property not found'}), 404
-    
+
     media_type_str = request.args.get('media_type')
-    
+
     query = PropertyMedia.query.filter_by(
         property_id=uuid.UUID(property_id),
         is_active=True
     )
-    
+
     if media_type_str:
         try:
             media_type = PropertyMediaType(media_type_str)
             query = query.filter_by(media_type=media_type)
         except ValueError:
             pass
-    
+
     media_files = query.order_by(PropertyMedia.display_order, PropertyMedia.created_at.desc()).all()
-    
+
     return jsonify([{
         'id': str(m.id),
         'filename': m.original_filename,
@@ -4983,16 +5021,16 @@ def api_delete_property_media(property_id, media_id):
         id=uuid.UUID(media_id),
         property_id=uuid.UUID(property_id)
     ).first()
-    
+
     if not media:
         return jsonify({'error': 'Media not found'}), 404
-    
+
     file_path = os.path.join('static', 'uploads', 'properties', property_id, media.stored_filename)
     if os.path.exists(file_path):
         os.remove(file_path)
-    
+
     property_obj = db.session.get(Property, uuid.UUID(property_id))
-    
+
     if media.media_type == PropertyMediaType.FEATURED_IMAGE and property_obj:
         property_obj.featured_image_url = None
     elif media.media_type == PropertyMediaType.GALLERY_IMAGE and property_obj:
@@ -5005,10 +5043,10 @@ def api_delete_property_media(property_id, media_id):
         if media.file_url in gallery:
             gallery.remove(media.file_url)
         property_obj.gallery_images = gallery
-    
+
     db.session.delete(media)
     db.session.commit()
-    
+
     return jsonify({'success': True})
 
 
@@ -5025,22 +5063,22 @@ def api_generate_contract(investment_id):
     investment = db.session.get(Investment, uuid.UUID(investment_id))
     if not investment:
         return jsonify({'error': 'Investment not found'}), 404
-    
+
     template = ContractTemplate.query.filter_by(
         property_id=investment.property_id,
         is_default=True,
         is_active=True
     ).first()
-    
+
     if not template:
         template = ContractTemplate.query.filter_by(
             is_default=True,
             is_active=True
         ).first()
-    
+
     if not template:
         return jsonify({'error': 'No active contract template found'}), 400
-    
+
     variables = {
         'investor_name': investment.investor.full_name,
         'investor_email': investment.investor.email,
@@ -5052,11 +5090,11 @@ def api_generate_contract(investment_id):
         'date': datetime.utcnow().strftime('%B %d, %Y'),
         'ticket_price': f"${investment.property.ticket_price:,.2f}" if investment.property.ticket_price else 'N/A',
     }
-    
+
     contract_content = template.template_content or ''
     for key, value in variables.items():
         contract_content = contract_content.replace(f'{{{{{key}}}}}', str(value))
-    
+
     doc = Document(
         user_id=investment.investor_id,
         property_id=investment.property_id,
@@ -5068,10 +5106,10 @@ def api_generate_contract(investment_id):
     )
     db.session.add(doc)
     db.session.flush()
-    
+
     investment.contract_id = doc.id
     investment.status = InvestmentStatus.CONTRACT_SENT
-    
+
     esign_request = ESignatureRequest(
         user_id=investment.investor_id,
         document_id=doc.id,
@@ -5083,7 +5121,7 @@ def api_generate_contract(investment_id):
     )
     db.session.add(esign_request)
     db.session.flush()
-    
+
     create_notification(
         user_id=investment.investor_id,
         title='Contract Ready for Review',
@@ -5092,9 +5130,9 @@ def api_generate_contract(investment_id):
         reference_type='esignature_request',
         reference_id=esign_request.id
     )
-    
+
     db.session.commit()
-    
+
     return jsonify({
         'success': True,
         'document_id': str(doc.id),
@@ -5121,13 +5159,13 @@ def api_send_contract(esign_id):
     esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
     if not esign:
         return jsonify({'error': 'E-signature request not found'}), 404
-    
+
     if esign.status != ESignatureStatus.DRAFT:
         return jsonify({'error': 'Contract has already been sent'}), 400
-    
+
     esign.status = ESignatureStatus.SENT
     esign.sent_at = datetime.utcnow()
-    
+
     if esign.investment:
         esign.investment.status = InvestmentStatus.CONTRACT_SENT
         property_title = esign.investment.property.title if esign.investment.property else 'your investment'
@@ -5139,9 +5177,9 @@ def api_send_contract(esign_id):
             reference_type='esignature_request',
             reference_id=esign.id
         )
-    
+
     db.session.commit()
-    
+
     return jsonify({
         'success': True,
         'message': 'Contract sent to signer'
@@ -5155,23 +5193,23 @@ def api_mark_contract_signed(esign_id):
     esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
     if not esign:
         return jsonify({'error': 'E-signature request not found'}), 404
-    
+
     if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
         return jsonify({'error': 'Contract cannot be signed in current state'}), 400
-    
+
     esign.status = ESignatureStatus.SIGNED
     esign.signed_at = datetime.utcnow()
-    
+
     if esign.document:
         esign.document.is_signed = True
         esign.document.signed_at = datetime.utcnow()
-    
+
     if esign.investment:
         esign.investment.status = InvestmentStatus.CONTRACT_SIGNED
         esign.investment.contract_signed_at = datetime.utcnow()
-    
+
     db.session.commit()
-    
+
     return jsonify({
         'success': True,
         'message': 'Contract marked as signed'
@@ -5185,16 +5223,16 @@ def api_send_reminder(esign_id):
     esign = db.session.get(ESignatureRequest, uuid.UUID(esign_id))
     if not esign:
         return jsonify({'error': 'E-signature request not found'}), 404
-    
+
     if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
         return jsonify({'error': 'Cannot send reminder for current status'}), 400
-    
+
     if esign.last_reminder_at and (datetime.utcnow() - esign.last_reminder_at).total_seconds() < 86400:
         return jsonify({'error': 'Please wait 24 hours between reminders'}), 429
-    
+
     esign.reminder_count = (esign.reminder_count or 0) + 1
     esign.last_reminder_at = datetime.utcnow()
-    
+
     if esign.investment:
         property_title = esign.investment.property.title if esign.investment.property else 'your investment'
         create_notification(
@@ -5205,9 +5243,9 @@ def api_send_reminder(esign_id):
             reference_type='esignature_request',
             reference_id=esign.id
         )
-    
+
     db.session.commit()
-    
+
     return jsonify({
         'success': True,
         'reminder_count': esign.reminder_count,
@@ -5225,40 +5263,40 @@ def investor_sign_contract(esign_id):
     except (ValueError, TypeError):
         flash('Invalid contract request.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     if not esign:
         flash('Contract request not found.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     if str(esign.user_id) != str(user.id):
         flash('You are not authorized to view this contract.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     if esign.status == ESignatureStatus.DRAFT:
         flash('This contract has not been sent yet.', 'warning')
         return redirect(url_for('investor_dashboard'))
-    
+
     if esign.status == ESignatureStatus.SIGNED:
         flash('This contract has already been signed.', 'info')
         return redirect(url_for('investor_dashboard'))
-    
+
     if esign.expires_at and esign.expires_at < datetime.utcnow():
         esign.status = ESignatureStatus.EXPIRED
         db.session.commit()
         flash('This contract request has expired.', 'warning')
         return redirect(url_for('investor_dashboard'))
-    
+
     if esign.status == ESignatureStatus.SENT:
         esign.status = ESignatureStatus.VIEWED
         esign.viewed_at = datetime.utcnow()
         db.session.commit()
         logger.info(f"Contract viewed by investor: esign_id={esign.id}, user_id={user.id}")
-    
+
     investment = esign.investment
     contract_content = None
     if esign.document and esign.document.document_metadata:
         contract_content = esign.document.document_metadata.get('content', '')
-    
+
     return render_template('contract_sign.html',
                            esign=esign,
                            investment=investment,
@@ -5276,42 +5314,42 @@ def investor_submit_signature(esign_id):
     except (ValueError, TypeError):
         flash('Invalid contract request.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     if not esign:
         flash('Contract request not found.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     if str(esign.user_id) != str(user.id):
         flash('You are not authorized to sign this contract.', 'danger')
         return redirect(url_for('investor_dashboard'))
-    
+
     if esign.status not in [ESignatureStatus.SENT, ESignatureStatus.VIEWED]:
         flash('This contract cannot be signed in its current state.', 'warning')
         return redirect(url_for('investor_dashboard'))
-    
+
     signature_data = request.form.get('signature', '')
     agree_terms = request.form.get('agree_terms') == 'on'
-    
+
     if not agree_terms:
         flash('You must agree to the terms to sign the contract.', 'warning')
         return redirect(url_for('investor_sign_contract', esign_id=esign_id))
-    
+
     esign.status = ESignatureStatus.SIGNED
     esign.signed_at = datetime.utcnow()
     esign.esign_metadata = esign.esign_metadata or {}
     esign.esign_metadata['signature_data'] = signature_data
     esign.esign_metadata['signed_by_ip'] = request.remote_addr
     esign.esign_metadata['user_agent'] = request.headers.get('User-Agent', '')
-    
+
     if esign.document:
         esign.document.is_signed = True
         esign.document.signed_at = datetime.utcnow()
-    
+
     if esign.investment:
         esign.investment.status = InvestmentStatus.CONTRACT_SIGNED
         esign.investment.contract_signed_at = datetime.utcnow()
         property_title = esign.investment.property.title if esign.investment.property else 'your investment'
-        
+
         create_notification(
             user_id=user.id,
             title='Contract Signed Successfully',
@@ -5320,12 +5358,12 @@ def investor_submit_signature(esign_id):
             reference_type='investment',
             reference_id=esign.investment.id
         )
-    
+
     db.session.commit()
     logger.info(f"Contract signed: esign_id={esign.id}, user_id={user.id}, investment_id={esign.investment_id}")
-    
+
     flash('Contract signed successfully! You can now proceed with payment.', 'success')
-    
+
     if esign.investment:
         return redirect(url_for('payment', investment_id=esign.investment.id))
     return redirect(url_for('investor_dashboard'))
@@ -5354,7 +5392,7 @@ def ensure_property_media_columns():
             if not result.fetchone():
                 conn.execute(db.text("ALTER TABLE property_media ADD COLUMN locked_at TIMESTAMP"))
                 logger.info("Added locked_at column to property_media table")
-            
+
             result = conn.execute(db.text("""
                 SELECT column_name FROM information_schema.columns 
                 WHERE table_name = 'property_media' AND column_name = 'original_property_id'
@@ -5362,13 +5400,13 @@ def ensure_property_media_columns():
             if not result.fetchone():
                 conn.execute(db.text("ALTER TABLE property_media ADD COLUMN original_property_id UUID"))
                 logger.info("Added original_property_id column to property_media table")
-            
+
             conn.execute(db.text("""
                 UPDATE property_media 
                 SET original_property_id = property_id 
                 WHERE original_property_id IS NULL AND property_id IS NOT NULL
             """))
-            
+
             conn.commit()
             logger.info("Property media columns verified/updated")
     except Exception as e:
