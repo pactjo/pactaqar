@@ -39,6 +39,13 @@ PACT is a full-stack property investment platform that enables fractional real e
 - **Scoped Media Operations**: All media upload/delete endpoints strictly scope operations to the specified property_id
 - **Database Migration**: Added ensure_property_media_columns() to automatically add new columns and backfill data
 
+### Dynamic Fee Configuration and Media Immutability (December 20, 2025)
+- **Dynamic Fee Display**: Investment and contract pages now pull fee rates from admin-configured FeesConfig table
+- **Admin Fee Management**: Fees (platform, management, distribution, acquisition) editable via Admin > Settings > Fees Config
+- **User-Uploaded Media Protection**: DELETE endpoint now rejects deletion of media with uploaded_by != NULL or locked_at != NULL
+- **Decimal to Float Conversion**: All fee rates converted to float before template rendering to prevent Jinja errors
+- **Contract Agreements**: Fully editable via Admin > Settings > Contract Agreements (template_content, sections, covenants)
+
 ### Arabic Language Support (December 16, 2025)
 - **Language Switcher**: Added globe icon dropdown in navbar for English/Arabic selection
 - **RTL Support**: Arabic mode switches to right-to-left text direction
