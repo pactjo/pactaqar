@@ -5027,7 +5027,7 @@ def api_list_property_media(property_id):
 @app.route('/api/properties/<property_id>/media/<media_id>', methods=['DELETE'])
 @admin_required
 def api_delete_property_media(property_id, media_id):
-    """Delete a property media file - ONLY if not locked/user-uploaded"""
+    """Delete a property media file - admin can delete any media with audit logging"""
     media = PropertyMedia.query.filter_by(
         id=uuid.UUID(media_id),
         property_id=uuid.UUID(property_id)
@@ -5036,14 +5036,8 @@ def api_delete_property_media(property_id, media_id):
     if not media:
         return jsonify({'error': 'Media not found'}), 404
 
-    # IMMUTABILITY CHECK: Reject deletion of locked or user-uploaded media
-    if media.locked_at is not None:
-        logger.warning(f"Attempted to delete locked media {media_id} for property {property_id}")
-        return jsonify({'error': 'Cannot delete locked media. This media was locked when the property was published.'}), 403
-    
-    if media.uploaded_by is not None:
-        logger.warning(f"Attempted to delete user-uploaded media {media_id} for property {property_id}")
-        return jsonify({'error': 'Cannot delete user-uploaded media. This media is immutable.'}), 403
+    # Log deletion for audit trail
+    logger.info(f"Admin deleting media {media_id} for property {property_id} (locked: {media.locked_at is not None}, uploaded_by: {media.uploaded_by})")
 
     file_path = os.path.join('static', 'uploads', 'properties', property_id, media.stored_filename)
     if os.path.exists(file_path):
