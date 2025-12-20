@@ -4912,11 +4912,11 @@ def api_upload_property_media(property_id):
         return jsonify({'error': 'File too large'}), 400
 
     mime_type = file.content_type or 'application/octet-stream'
+    # Use relative URL so it works across different domains (dev/prod)
     file_url = url_for(
         'serve_property_media',
         property_id=property_id,
-        filename=unique_filename,
-        _external=True
+        filename=unique_filename
     )
 
     # ===== تحديث properties =====
