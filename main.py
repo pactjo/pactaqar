@@ -1783,7 +1783,8 @@ def invest(property_id):
             flash(f'Only {available_tickets} tickets are available.', 'danger')
             return render_template('invest.html', property=property)
 
-        platform_fee = amount * Decimal('0.02')
+        # Use dynamic fee rate from admin-configured FeesConfig
+        platform_fee = calculate_fee(amount, 'platform_fee')
         net_amount = amount - platform_fee
 
         investment = Investment(
@@ -1803,7 +1804,9 @@ def invest(property_id):
 
         return redirect(url_for('contract_review', investment_id=investment.id))
 
-    return render_template('invest.html', property=property)
+    # Get dynamic fee rate for display in template (convert to float for JavaScript)
+    platform_fee_rate = float(get_fee_rate('platform_fee'))
+    return render_template('invest.html', property=property, platform_fee_rate=platform_fee_rate)
 
 
 @app.route('/contract/<investment_id>')
@@ -1827,7 +1830,15 @@ def contract_review(investment_id):
     if not template:
         template = ContractTemplate.query.filter_by(is_default=True, is_active=True).first()
 
-    return render_template('contract_review.html', investment=investment, template=template)
+    # Get all active fee configurations for contract display (convert to float for template)
+    fees_config = {
+        'platform_fee': float(get_fee_rate('platform_fee')),
+        'management_fee': float(get_fee_rate('annual_admin_fee')),
+        'distribution_fee': float(get_fee_rate('distribution_fee')),
+        'acquisition_fee': float(get_fee_rate('acquisition_fee'))
+    }
+
+    return render_template('contract_review.html', investment=investment, template=template, fees_config=fees_config)
 
 
 @app.route('/sign-contract/<investment_id>', methods=['POST'])
@@ -5016,7 +5027,7 @@ def api_list_property_media(property_id):
 @app.route('/api/properties/<property_id>/media/<media_id>', methods=['DELETE'])
 @admin_required
 def api_delete_property_media(property_id, media_id):
-    """Delete a property media file"""
+    """Delete a property media file - ONLY if not locked/user-uploaded"""
     media = PropertyMedia.query.filter_by(
         id=uuid.UUID(media_id),
         property_id=uuid.UUID(property_id)
@@ -5024,6 +5035,15 @@ def api_delete_property_media(property_id, media_id):
 
     if not media:
         return jsonify({'error': 'Media not found'}), 404
+
+    # IMMUTABILITY CHECK: Reject deletion of locked or user-uploaded media
+    if media.locked_at is not None:
+        logger.warning(f"Attempted to delete locked media {media_id} for property {property_id}")
+        return jsonify({'error': 'Cannot delete locked media. This media was locked when the property was published.'}), 403
+    
+    if media.uploaded_by is not None:
+        logger.warning(f"Attempted to delete user-uploaded media {media_id} for property {property_id}")
+        return jsonify({'error': 'Cannot delete user-uploaded media. This media is immutable.'}), 403
 
     file_path = os.path.join('static', 'uploads', 'properties', property_id, media.stored_filename)
     if os.path.exists(file_path):

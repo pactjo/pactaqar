@@ -58,9 +58,9 @@
                             
                             <p><strong>5. FEES</strong></p>
                             <ul>
-                                <li>Platform Fee: 2% of investment amount (${{ "{:,.2f}".format(investment.platform_fee) }})</li>
-                                <li>Management Fee: 1.5% annually</li>
-                                <li>Distribution Fee: 10% of distributions</li>
+                                <li>Platform Fee: {{ (fees_config.platform_fee * 100)|round(1) }}% of investment amount (${{ "{:,.2f}".format(investment.platform_fee) }})</li>
+                                <li>Management Fee: {{ (fees_config.management_fee * 100)|round(1) }}% annually</li>
+                                <li>Distribution Fee: {{ (fees_config.distribution_fee * 100)|round(1) }}% of distributions</li>
                             </ul>
                             
                             <p><strong>6. DISTRIBUTIONS</strong></p>

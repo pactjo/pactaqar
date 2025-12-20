@@ -85,7 +85,7 @@
                                     <span>${{ "{:,.2f}".format(property.ticket_price) }}</span>
                                 </div>
                                 <div class="d-flex justify-content-between mb-2">
-                                    <span>Platform Fee (2%)</span>
+                                    <span>Platform Fee ({{ (platform_fee_rate * 100)|round(1) }}%)</span>
                                     <span id="platformFee">$0.00</span>
                                 </div>
                                 <hr>
@@ -114,6 +114,7 @@
 <script>
 const ticketPrice = {{ property.ticket_price }};
 const maxTickets = {{ (property.total_tickets or 100) - (property.tickets_sold or 0) }};
+const platformFeeRate = {{ platform_fee_rate }};
 
 function changeTickets(delta) {
     const input = document.getElementById('tickets');
@@ -126,7 +127,7 @@ function changeTickets(delta) {
 function updateTotal() {
     const tickets = parseInt(document.getElementById('tickets').value) || 1;
     const subtotal = tickets * ticketPrice;
-    const fee = subtotal * 0.02;
+    const fee = subtotal * platformFeeRate;
     const total = subtotal + fee;
     
     document.getElementById('ticketCount').textContent = tickets;
